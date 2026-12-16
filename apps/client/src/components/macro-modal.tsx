@@ -218,7 +218,7 @@ export default function MacroModal({
 	}
 
 	return (
-		<div class="play-modal-backdrop" onClick={onClose}>
+		<div class="play-modal-overlay" onClick={onClose}>
 			<div class="macro-modal" onClick={(e) => e.stopPropagation()}>
 				<div class="macro-modal-header">
 					<div class="macro-modal-title">
