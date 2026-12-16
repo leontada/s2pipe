@@ -1,0 +1,14 @@
+stream.ns-2.online {
+    log {
+        output stdout
+    }
+
+    # LiveKit WebRTC signaling (WebSocket) and Twirp RPC API
+    @livekit {
+        path /rtc /rtc/* /twirp/*
+    }
+    reverse_proxy @livekit livekit:7880
+
+    # MediaMTX WebRTC stream relay (switch, switch-audio, switch-voice)
+    reverse_proxy mediamtx:8889
+}

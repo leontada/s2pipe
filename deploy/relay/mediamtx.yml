@@ -1,0 +1,23 @@
+logLevel: info
+rtsp: false
+rtmp: false
+hls: false
+srt: false
+
+webrtc: true
+webrtcAddress: :8889
+webrtcEncryption: no
+webrtcAllowOrigins: ["*"]
+webrtcLocalUDPAddress: :8189
+webrtcAdditionalHosts: ["134.65.30.67"]
+
+paths:
+  switch:
+    source: wheps://play.ns-2.online/switch/whep
+    sourceOnDemand: yes
+  switch-audio:
+    source: wheps://play.ns-2.online/switch-audio/whep
+    sourceOnDemand: yes
+  switch-voice:
+    source: wheps://play.ns-2.online/switch-voice/whep
+    sourceOnDemand: yes
