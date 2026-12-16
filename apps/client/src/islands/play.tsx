@@ -23,6 +23,7 @@ import {
 	readStreamStats,
 	startAudioWhep,
 	startWhep,
+	type StatsSample,
 	type StreamStats,
 	type WhepHandle,
 } from "../utils/whep.ts";
@@ -330,7 +331,7 @@ export default function Play({ nodeUrl, relayUrl, nodeLocked, turnstileSiteKey }
 	const inputRef = useRef<ReturnType<typeof createInputTracker> | null>(null);
 	const virtualRef = useRef<VirtualPad | null>(null);
 	const persistVirtual = useRef(false);
-	const statsPrev = useRef<{ bytes: number; at: number } | null>(null);
+	const statsPrev = useRef<StatsSample | null>(null);
 	const toastSeq = useRef(0);
 	const playRequested = useRef(false);
 	const pendingPlays = useRef(0);
@@ -1851,11 +1852,17 @@ export default function Play({ nodeUrl, relayUrl, nodeLocked, turnstileSiteKey }
 	useEffect(() => {
 		if (!showStats.value) {
 			stats.value = null;
+			statsPrev.current = null;
 			return;
 		}
+		let currentPc: RTCPeerConnection | null = null;
 		const timer = globalThis.setInterval(() => {
 			const pc = whepRef.current?.pc;
 			if (!pc) return;
+			if (pc !== currentPc) {
+				currentPc = pc;
+				statsPrev.current = null;
+			}
 			readStreamStats(pc, statsPrev.current).then((result) => {
 				statsPrev.current = result.prev;
 				stats.value = result.stats;
@@ -2091,6 +2098,8 @@ export default function Play({ nodeUrl, relayUrl, nodeLocked, turnstileSiteKey }
 				if (virtualPrefs.value.enabled) event.preventDefault();
 			}}
 			onDblClick={(event) => {
+				// Left click is a game button with the virtual controller: a double click must not resize the window.
+				if (virtualPrefs.value.enabled) return;
 				event.preventDefault();
 				toggleFullscreen();
 			}}
@@ -2287,6 +2296,24 @@ export default function Play({ nodeUrl, relayUrl, nodeLocked, turnstileSiteKey }
 						<dt>Lost</dt>
 						<dd class={stats.value && stats.value.packetsLost > 0 ? "stat-bad" : ""}>
 							{stats.value ? stats.value.packetsLost : "-"}
+						</dd>
+					</div>
+					<div>
+						<dt>Buffer</dt>
+						<dd class={stats.value?.jitterBufferMs != null ? (stats.value.jitterBufferMs <= 20 ? "stat-good" : stats.value.jitterBufferMs <= 60 ? "stat-warn" : "stat-bad") : ""}>
+							{stats.value?.jitterBufferMs != null ? `${stats.value.jitterBufferMs} ms` : "-"}
+						</dd>
+					</div>
+					<div>
+						<dt>Decode</dt>
+						<dd class={stats.value?.decodeMs != null ? (stats.value.decodeMs <= 10 ? "stat-good" : stats.value.decodeMs <= 20 ? "stat-warn" : "stat-bad") : ""}>
+							{stats.value?.decodeMs != null ? `${stats.value.decodeMs} ms` : "-"}
+						</dd>
+					</div>
+					<div>
+						<dt>Dropped</dt>
+						<dd class={stats.value?.framesDropped != null && stats.value.framesDropped > 0 ? "stat-warn" : ""}>
+							{stats.value?.framesDropped != null ? stats.value.framesDropped : "-"}
 						</dd>
 					</div>
 					<div>

@@ -9,16 +9,21 @@ export type AudioWhepHandle = {
 	close: () => Promise<void>;
 };
 
-const ice = { iceServers: [{ urls: "stun:stun.l.google.com:19302" }] };
+// No STUN: both the node and the OCI relay advertise reachable public IPs,
+// so peer-reflexive candidates are enough and gathering never stalls on blocked STUN.
+const ice: RTCConfiguration = { iceServers: [] };
 
 function preferLowJitter(receiver: RTCRtpReceiver): void {
+	// 0 is Chrome's zero-playout-delay path: a frame is shown once it has arrived.
+	// Any positive target is only a floor. Chrome then adds the jitter it measured,
+	// which is the 50-150 ms seen when capture timestamps are uneven.
 	try {
-		// Hint in ms. Chrome clamps; 50 would *add* delay. 0 is invalid (must be > 0).
-		receiver.jitterBufferTarget = 1;
+		receiver.jitterBufferTarget = 0;
 	} catch {
-		const legacy = receiver as RTCRtpReceiver & { playoutDelayHint?: number };
-		if ("playoutDelayHint" in legacy) legacy.playoutDelayHint = 0.001;
+		// A browser that rejects 0 still takes the legacy hint.
 	}
+	const legacy = receiver as RTCRtpReceiver & { playoutDelayHint?: number };
+	if ("playoutDelayHint" in legacy) legacy.playoutDelayHint = 0;
 }
 
 function waitIceGathering(pc: RTCPeerConnection): Promise<void> {
@@ -32,7 +37,7 @@ function waitIceGathering(pc: RTCPeerConnection): Promise<void> {
 		const onChange = () => {
 			if (pc.iceGatheringState === "complete") done();
 		};
-		const timer = setTimeout(done, 2000);
+		const timer = setTimeout(done, 300);
 		pc.addEventListener("icegatheringstatechange", onChange);
 	});
 }
@@ -249,26 +254,57 @@ export type StreamStats = {
 	packetsLost: number;
 	rttMs: number | null;
 	jitterMs: number | null;
+	jitterBufferMs: number | null;
+	decodeMs: number | null;
+	framesDropped: number | null;
 };
+
+export type StatsSample = {
+	bytes: number;
+	at: number;
+	bufferDelay: number;
+	bufferCount: number;
+	decodeTime: number;
+	framesDecoded: number;
+};
+
+/** Average of a cumulative `total / count` pair over the last sample, in ms. */
+function windowMs(total: number, count: number, prevTotal: number, prevCount: number): number | null {
+	const frames = count - prevCount;
+	if (frames <= 0) return null;
+	return Math.round(((total - prevTotal) / frames) * 1000);
+}
 
 export async function readStreamStats(
 	pc: RTCPeerConnection,
-	prev: { bytes: number; at: number } | null,
-): Promise<{ stats: StreamStats; prev: { bytes: number; at: number } }> {
+	prev: StatsSample | null,
+): Promise<{ stats: StreamStats; prev: StatsSample }> {
 	const report = await pc.getStats();
-	let bytes = 0;
 	let fps = 0;
 	let packetsLost = 0;
 	let rttMs: number | null = null;
 	let jitterMs: number | null = null;
-	let at = performance.now();
+	let framesDropped: number | null = null;
+	const sample: StatsSample = {
+		bytes: 0,
+		at: performance.now(),
+		bufferDelay: 0,
+		bufferCount: 0,
+		decodeTime: 0,
+		framesDecoded: 0,
+	};
 
 	for (const item of report.values()) {
 		if (item.type === "inbound-rtp" && item.kind === "video") {
-			bytes = item.bytesReceived ?? 0;
+			sample.bytes = item.bytesReceived ?? 0;
+			sample.at = item.timestamp ?? sample.at;
+			sample.bufferDelay = item.jitterBufferDelay ?? 0;
+			sample.bufferCount = item.jitterBufferEmittedCount ?? 0;
+			sample.decodeTime = item.totalDecodeTime ?? 0;
+			sample.framesDecoded = item.framesDecoded ?? 0;
 			fps = item.framesPerSecond ?? 0;
 			packetsLost = item.packetsLost ?? 0;
-			at = item.timestamp ?? at;
+			framesDropped = item.framesDropped ?? null;
 			if (typeof item.jitter === "number") {
 				jitterMs = Math.round(item.jitter * 1000);
 			}
@@ -287,9 +323,19 @@ export async function readStreamStats(
 		}
 	}
 
-	const elapsed = prev ? Math.max(1, at - prev.at) : 1000;
-	const delta = prev ? Math.max(0, bytes - prev.bytes) : 0;
+	const elapsed = prev ? Math.max(1, sample.at - prev.at) : 1000;
+	const delta = prev ? Math.max(0, sample.bytes - prev.bytes) : 0;
 	const bitrateKbps = Math.round((delta * 8) / elapsed);
 
-	return { stats: { bitrateKbps, fps, packetsLost, rttMs, jitterMs }, prev: { bytes, at } };
+	const jitterBufferMs = prev
+		? windowMs(sample.bufferDelay, sample.bufferCount, prev.bufferDelay, prev.bufferCount)
+		: null;
+	const decodeMs = prev
+		? windowMs(sample.decodeTime, sample.framesDecoded, prev.decodeTime, prev.framesDecoded)
+		: null;
+
+	return {
+		stats: { bitrateKbps, fps, packetsLost, rttMs, jitterMs, jitterBufferMs, decodeMs, framesDropped },
+		prev: sample,
+	};
 }

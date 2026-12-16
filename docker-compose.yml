@@ -12,6 +12,7 @@ services:
             dockerfile: docker/Dockerfile.media
         ports:
             - "${MEDIA_ICE_PORT}:${MEDIA_ICE_PORT}/udp"
+            - "${MEDIA_ICE_PORT}:${MEDIA_ICE_PORT}/tcp"
         privileged: true
         volumes:
             - /dev:/dev

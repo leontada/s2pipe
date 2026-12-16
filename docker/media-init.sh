@@ -15,6 +15,7 @@ webrtcAddress: :8889
 webrtcEncryption: no
 webrtcAllowOrigins: ['*']
 webrtcLocalUDPAddress: :${MEDIA_ICE_PORT}
+webrtcLocalTCPAddress: :${MEDIA_ICE_PORT}
 webrtcIPsFromInterfaces: no
 webrtcAdditionalHosts: [${ice_hosts}]
 rtmp: false
