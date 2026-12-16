@@ -25,7 +25,7 @@ export default {
 
 	title: "NS2 Arcade",
 
-	styles: ["/styles/play.css?v=20261007_theater"],
+	styles: ["/styles/play.css?v=20261013_v4"],
 	scripts: [],
 
 	head: null,

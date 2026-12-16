@@ -48,4 +48,9 @@ export const config = {
 	playerPin: env("PLAYER_PIN", "").trim(),
 	adminPassword: env("ADMIN_PASSWORD", "").trim(),
 	turnstileSecretKey: env("TURNSTILE_SECRET_KEY", "").trim(),
+	voiceBackend: (env("VOICE_BACKEND", "livekit").toLowerCase() === "legacy" ? "legacy" : "livekit") as "livekit" | "legacy",
+	livekitApiKey: env("LIVEKIT_API_KEY", "").trim(),
+	livekitApiSecret: env("LIVEKIT_API_SECRET", "").trim(),
+	livekitUrl: env("LIVEKIT_URL", "wss://stream.ns-2.online").trim(),
+	maxVoiceSpeakers: envInt("MAX_VOICE_SPEAKERS", 8),
 } as const;

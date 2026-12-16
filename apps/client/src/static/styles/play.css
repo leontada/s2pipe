@@ -14,10 +14,19 @@
 	user-select: none;
 }
 
-#play[data-idle="true"] .play-hud {
+#play[data-idle="true"] .play-slots,
+#play[data-idle="true"] .play-status,
+#play[data-idle="true"] .play-bottom {
 	opacity: 0;
 	pointer-events: none;
-	transition: none;
+	transition: opacity 0.25s ease, visibility 0.25s ease;
+}
+
+#play[data-idle="true"] .play-top-left-panel,
+#play[data-fullscreen="true"] .play-top-left-panel {
+	opacity: 1 !important;
+	pointer-events: auto !important;
+	visibility: visible !important;
 }
 
 #play > video {
@@ -116,8 +125,6 @@
 	transition: opacity 0.2s ease, visibility 0.2s ease;
 }
 
-.play-top,
-.play-slots,
 .play-status,
 .play-tools {
 	display: flex;
@@ -129,7 +136,47 @@
 }
 
 .play-top {
+	display: flex;
+	flex-direction: row;
+	flex-wrap: nowrap !important;
 	justify-content: space-between;
+	align-items: flex-start;
+	width: 100%;
+	gap: 1rem;
+	pointer-events: none;
+}
+
+.play-top-left-panel {
+	display: flex;
+	flex-direction: column;
+	align-items: flex-start;
+	gap: 8px;
+	max-width: 270px;
+	flex: 0 0 auto;
+	pointer-events: auto;
+	z-index: 20;
+	transition: opacity 0.2s ease;
+}
+
+.play-slots {
+	display: flex;
+	flex-direction: row;
+	flex-wrap: nowrap !important;
+	justify-content: flex-end;
+	align-items: center;
+	gap: var(--space-2);
+	margin-left: auto;
+	flex: 0 0 auto;
+	pointer-events: auto;
+}
+
+.play-hud.ui-hidden .play-top-left-panel {
+	opacity: 0.75;
+}
+
+.play-hud.ui-hidden .play-top-left-panel:hover,
+.play-hud.ui-hidden .play-top-left-panel:focus-within {
+	opacity: 1;
 }
 
 .play-brand-group {
@@ -140,15 +187,6 @@
 	min-width: 0;
 	pointer-events: auto;
 	transition: opacity 0.2s ease;
-}
-
-.play-hud.ui-hidden .play-brand-group {
-	opacity: 0.75;
-}
-
-.play-hud.ui-hidden .play-brand-group:hover,
-.play-hud.ui-hidden .play-brand-group:focus-within {
-	opacity: 1;
 }
 
 .play-brand {
@@ -541,6 +579,37 @@
 	line-height: 1;
 }
 
+.play-voice-btn.is-speaker {
+	border-color: rgb(56 189 248 / 0.5) !important;
+}
+
+.play-voice-btn .voice-count-badge {
+	position: absolute;
+	top: -4px;
+	right: -4px;
+	font-size: 0.5rem;
+	font-weight: 700;
+	font-family: var(--font-mono);
+	background: rgb(15 23 42 / 0.95);
+	border: 1px solid rgb(255 255 255 / 0.25);
+	border-radius: 4px;
+	padding: 0 3px;
+	color: #94a3b8;
+	line-height: 1.1;
+	pointer-events: none;
+}
+
+.voice-leave-btn {
+	color: #ef4444 !important;
+	background: rgb(239 68 68 / 0.15) !important;
+	border-color: rgb(239 68 68 / 0.3) !important;
+}
+
+.voice-leave-btn:hover {
+	background: rgb(239 68 68 / 0.3) !important;
+	border-color: rgb(239 68 68 / 0.6) !important;
+}
+
 .voice-mode-tabs {
 	display: flex;
 	gap: 6px;
@@ -566,6 +635,428 @@
 	background: rgb(59 130 246 / 0.2);
 	border-color: #3b82f6;
 	color: #93c5fd;
+}
+
+/* ==========================================================================
+   Voice Channel Card (YouTube Slider + Discord Avatar Glow Overlay)
+   ========================================================================== */
+
+.play-voice-card {
+	display: flex;
+	flex-direction: column;
+	gap: 7px;
+	width: 250px;
+	background: rgba(15, 23, 42, 0.85);
+	backdrop-filter: blur(16px);
+	-webkit-backdrop-filter: blur(16px);
+	border: 1px solid rgba(255, 255, 255, 0.12);
+	border-radius: 10px;
+	box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+	padding: 7px 9px;
+	pointer-events: auto;
+	box-sizing: border-box;
+	transition: border-color 0.15s ease, background 0.15s ease;
+}
+
+.play-voice-card:hover {
+	border-color: rgba(255, 255, 255, 0.2);
+	background: rgba(15, 23, 42, 0.92);
+}
+
+.voice-card-controls {
+	display: flex;
+	flex-direction: row;
+	align-items: center;
+	justify-content: space-between;
+	gap: 8px;
+	width: 100%;
+}
+
+.voice-card-join-btn {
+	flex: 1;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	gap: 6px;
+	background: linear-gradient(135deg, #0284c7 0%, #0369a1 100%);
+	color: #ffffff;
+	border: 1px solid rgba(56, 189, 248, 0.4);
+	border-radius: 6px;
+	padding: 4px 8px;
+	font-size: 0.72rem;
+	font-weight: 600;
+	cursor: pointer;
+	height: 28px;
+	transition: all 0.15s ease;
+	white-space: nowrap;
+}
+
+.voice-card-join-btn:hover {
+	background: linear-gradient(135deg, #0369a1 0%, #075985 100%);
+	border-color: #38bdf8;
+	box-shadow: 0 0 10px rgba(56, 189, 248, 0.35);
+}
+
+.voice-card-speaker-row {
+	display: flex;
+	flex-direction: row;
+	align-items: center;
+	gap: 6px;
+	flex: 1;
+	min-width: 0;
+}
+
+.voice-card-mic-btn {
+	flex: 1;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	gap: 5px;
+	border-radius: 6px;
+	padding: 4px 8px;
+	font-size: 0.72rem;
+	font-weight: 600;
+	height: 28px;
+	cursor: pointer;
+	transition: all 0.15s ease;
+	border: 1px solid transparent;
+	white-space: nowrap;
+}
+
+.voice-card-mic-btn.is-talking {
+	background: rgba(34, 197, 94, 0.2);
+	color: #4ade80;
+	border-color: rgba(74, 222, 128, 0.4);
+}
+
+.voice-card-mic-btn.is-talking:hover {
+	background: rgba(34, 197, 94, 0.3);
+	box-shadow: 0 0 10px rgba(34, 197, 94, 0.25);
+}
+
+.voice-card-mic-btn.is-muted {
+	background: rgba(239, 68, 68, 0.18);
+	color: #f87171;
+	border-color: rgba(239, 68, 68, 0.35);
+}
+
+.voice-card-mic-btn.is-muted:hover {
+	background: rgba(239, 68, 68, 0.28);
+}
+
+.voice-card-leave-btn {
+	background: rgba(239, 68, 68, 0.14);
+	color: #f87171;
+	border: 1px solid rgba(239, 68, 68, 0.3);
+	border-radius: 6px;
+	padding: 4px 7px;
+	height: 28px;
+	cursor: pointer;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	transition: all 0.15s ease;
+}
+
+.voice-card-leave-btn:hover {
+	background: rgba(239, 68, 68, 0.3);
+	border-color: #ef4444;
+	color: #fff;
+}
+
+/* YouTube-Style Expandable Volume Slider */
+.voice-vol-container {
+	display: inline-flex;
+	flex-direction: row;
+	align-items: center;
+	background: rgba(255, 255, 255, 0.06);
+	border: 1px solid rgba(255, 255, 255, 0.1);
+	border-radius: 6px;
+	padding: 2px 6px;
+	height: 28px;
+	cursor: pointer;
+	box-sizing: border-box;
+	transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+.voice-vol-container:hover,
+.voice-vol-container:focus-within,
+.voice-vol-container.is-open {
+	background: rgba(255, 255, 255, 0.12);
+	border-color: rgba(56, 189, 248, 0.35);
+}
+
+.voice-vol-btn {
+	background: transparent;
+	border: none;
+	color: #94a3b8;
+	cursor: pointer;
+	padding: 0;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	transition: color 0.15s ease;
+}
+
+.voice-vol-btn:hover {
+	color: #fff;
+}
+
+.voice-vol-slider-wrap {
+	display: inline-flex;
+	flex-direction: row;
+	align-items: center;
+	gap: 5px;
+	width: 0;
+	max-width: 0;
+	opacity: 0;
+	overflow: hidden;
+	pointer-events: none;
+	transition: width 0.2s cubic-bezier(0.16, 1, 0.3, 1),
+	            max-width 0.2s cubic-bezier(0.16, 1, 0.3, 1),
+	            opacity 0.15s ease,
+	            margin 0.2s ease;
+	margin-left: 0;
+}
+
+.voice-vol-container:hover .voice-vol-slider-wrap,
+.voice-vol-container:focus-within .voice-vol-slider-wrap,
+.voice-vol-container.is-open .voice-vol-slider-wrap {
+	width: 95px;
+	max-width: 95px;
+	opacity: 1;
+	pointer-events: auto;
+	margin-left: 5px;
+}
+
+.voice-vol-range {
+	-webkit-appearance: none;
+	appearance: none;
+	width: 58px;
+	height: 4px;
+	border-radius: 2px;
+	background: rgba(255, 255, 255, 0.25);
+	outline: none;
+	cursor: pointer;
+	margin: 0;
+	padding: 0;
+}
+
+.voice-vol-range::-webkit-slider-thumb {
+	-webkit-appearance: none;
+	appearance: none;
+	width: 10px;
+	height: 10px;
+	border-radius: 50%;
+	background: #38bdf8;
+	cursor: pointer;
+	box-shadow: 0 0 5px rgba(56, 189, 248, 0.7);
+}
+
+.voice-vol-range::-moz-range-thumb {
+	width: 10px;
+	height: 10px;
+	border-radius: 50%;
+	background: #38bdf8;
+	cursor: pointer;
+	border: none;
+	box-shadow: 0 0 5px rgba(56, 189, 248, 0.7);
+}
+
+.voice-vol-pct-text {
+	font-size: 0.65rem;
+	font-weight: 600;
+	color: #cbd5e1;
+	font-variant-numeric: tabular-nums;
+	min-width: 26px;
+	text-align: right;
+	user-select: none;
+}
+
+/* Microphone VU Meter */
+.voice-vu-container {
+	width: 100%;
+}
+
+.voice-vu-track {
+	width: 100%;
+	height: 3px;
+	background: rgba(255, 255, 255, 0.08);
+	border-radius: 2px;
+	overflow: hidden;
+}
+
+.voice-vu-fill {
+	height: 100%;
+	background: linear-gradient(90deg, #22c55e 0%, #06b6d4 70%, #eab308 90%, #ef4444 100%);
+	transition: width 0.06s linear;
+}
+
+/* Discord-Style Participants Roster */
+.voice-discord-roster {
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+	max-height: 140px;
+	overflow-y: auto;
+	padding-top: 5px;
+	border-top: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.voice-roster-empty {
+	font-size: 0.72rem;
+	color: #64748b;
+	text-align: center;
+	padding: 3px 0;
+	font-style: italic;
+	user-select: none;
+}
+
+.voice-roster-row {
+	display: flex;
+	flex-direction: row;
+	align-items: center;
+	gap: 8px;
+	padding: 3px 6px;
+	border-radius: 6px;
+	background: rgba(255, 255, 255, 0.02);
+	transition: background 0.15s ease, border-color 0.15s ease;
+	border: 1px solid transparent;
+	box-sizing: border-box;
+}
+
+.voice-roster-row:hover {
+	background: rgba(255, 255, 255, 0.06);
+}
+
+.voice-roster-row.is-speaking {
+	background: rgba(34, 197, 94, 0.12);
+	border-color: rgba(34, 197, 94, 0.3);
+}
+
+.voice-roster-avatar {
+	width: 22px;
+	height: 22px;
+	min-width: 22px;
+	border-radius: 50%;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	flex-shrink: 0;
+	background: #1e293b;
+	color: #94a3b8;
+	font-size: 10px;
+	font-weight: 700;
+	line-height: 1;
+	border: 1px solid rgba(255, 255, 255, 0.15);
+	transition: all 0.15s ease;
+	user-select: none;
+}
+
+.voice-roster-avatar.speaking-glow {
+	background: #064e3b;
+	color: #34d399;
+	border-color: #22c55e;
+	box-shadow: 0 0 0 2px #22c55e, 0 0 10px rgba(34, 197, 94, 0.65);
+	animation: voice-avatar-glow 1.2s ease-in-out infinite alternate;
+}
+
+@keyframes voice-avatar-glow {
+	0% {
+		box-shadow: 0 0 0 1.5px #22c55e, 0 0 6px rgba(34, 197, 94, 0.4);
+	}
+	100% {
+		box-shadow: 0 0 0 2.5px #4ade80, 0 0 14px rgba(74, 222, 128, 0.85);
+	}
+}
+
+.avatar-seat-text,
+.avatar-initial-text {
+	font-size: 10px;
+	font-weight: 700;
+	line-height: 1;
+	text-transform: uppercase;
+}
+
+.voice-roster-name {
+	font-size: 0.75rem;
+	font-weight: 500;
+	color: #e2e8f0;
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	flex: 1;
+}
+
+.voice-roster-row.is-speaking .voice-roster-name {
+	color: #4ade80;
+	font-weight: 600;
+}
+
+.voice-you-tag {
+	font-size: 0.68rem;
+	color: #38bdf8;
+	font-weight: 600;
+	margin-left: 4px;
+}
+
+.voice-roster-status-icons {
+	display: inline-flex;
+	align-items: center;
+	gap: 4px;
+	flex-shrink: 0;
+}
+
+.icon-muted {
+	color: #f87171;
+}
+
+.voice-soundwave-indicator {
+	display: inline-flex;
+	align-items: center;
+	gap: 2px;
+	height: 12px;
+}
+
+.voice-soundwave-indicator::before,
+.voice-soundwave-indicator::after {
+	content: "";
+	display: inline-block;
+	width: 2px;
+	background: #4ade80;
+	border-radius: 1px;
+	animation: voice-bar 0.6s ease-in-out infinite alternate;
+}
+
+.voice-soundwave-indicator::before {
+	height: 10px;
+}
+
+.voice-soundwave-indicator::after {
+	height: 6px;
+	animation-delay: 0.25s;
+}
+
+@keyframes voice-bar {
+	0% { height: 4px; }
+	100% { height: 12px; }
+}
+
+/* Backward compatibility aliases */
+.play-voice-widget {
+	display: contents;
+}
+.voice-user-row {
+	display: flex;
+	flex-direction: row;
+	align-items: center;
+	gap: 8px;
+	padding: 3px 6px;
+}
+.voice-user-avatar {
+	width: 22px;
+	height: 22px;
+	border-radius: 50%;
 }
 
 /* Multi-Gamepad & Touch Controller Bar */

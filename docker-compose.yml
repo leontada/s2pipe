@@ -55,6 +55,11 @@ services:
             PLAYER_PIN: ${PLAYER_PIN:-}
             ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
             TURNSTILE_SECRET_KEY: ${TURNSTILE_SECRET_KEY:-}
+            VOICE_BACKEND: ${VOICE_BACKEND:-livekit}
+            LIVEKIT_API_KEY: ${LIVEKIT_API_KEY:-}
+            LIVEKIT_API_SECRET: ${LIVEKIT_API_SECRET:-}
+            LIVEKIT_URL: ${LIVEKIT_URL:-wss://stream.ns-2.online}
+            MAX_VOICE_SPEAKERS: ${MAX_VOICE_SPEAKERS:-8}
 
     client:
         profiles: ["all", "client"]
@@ -69,3 +74,5 @@ services:
             NODE_PORT: ${NODE_PORT}
             NODE_BASE_URL: ${NODE_BASE_URL}
             TURNSTILE_SITE_KEY: ${TURNSTILE_SITE_KEY:-}
+            VOICE_BACKEND: ${VOICE_BACKEND:-livekit}
+            LIVEKIT_URL: ${LIVEKIT_URL:-wss://stream.ns-2.online}

@@ -74,6 +74,7 @@ interface RateLimitState {
 
 let chatEnabled = true;
 const socketNicks = new Map<WebSocket, string>();
+const customNicks = new WeakSet<WebSocket>();
 const rateLimitMap = new Map<WebSocket, RateLimitState>();
 const mutedSockets = new Map<WebSocket, number>(); // ws -> unmutedAt timestamp
 const messageHistory: ChatMessage[] = [];
@@ -149,7 +150,12 @@ export function setSocketNick(
 	}
 
 	socketNicks.set(ws, valid);
+	customNicks.add(ws);
 	return { ok: true, nick: valid };
+}
+
+export function hasCustomNick(ws: WebSocket): boolean {
+	return customNicks.has(ws);
 }
 
 export function muteSocket(ws: WebSocket, durationMinutes = 5): void {

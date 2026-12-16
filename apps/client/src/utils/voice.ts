@@ -1,5 +1,17 @@
+import {
+	Room,
+	RoomEvent,
+	Track,
+	type RemoteTrack,
+	type RemoteParticipant,
+	type LocalTrackPublication,
+} from "livekit-client";
 import { startAudioWhip, type WhipHandle } from "./whep.ts";
-import type { ClientMessage, VoiceSeatState } from "@s2pipe/shared/types/node";
+import type {
+	ClientMessage,
+	VoiceParticipant,
+	VoiceSeatState,
+} from "@s2pipe/shared/types/node";
 
 export type VoiceMode = "ptt" | "vad";
 
@@ -31,18 +43,43 @@ export class VoiceManager {
 	private localDestination: MediaStreamAudioDestinationNode | null = null;
 	private masterDestination: MediaStreamAudioDestinationNode | null = null;
 
+	// Legacy Mesh & WHIP
 	private peers = new Map<number, RTCPeerConnection>();
 	private peerAudios = new Map<number, HTMLAudioElement>();
 	private peerSources = new Map<number, MediaStreamAudioSourceNode>();
-
 	private whipHandle: WhipHandle | null = null;
 	private isBroadcasting = false;
-	private micInitPromise: Promise<boolean> | null = null;
 
+	// LiveKit SFU
+	private livekitRoom: Room | null = null;
+	private livekitToken = "";
+	private livekitUrl = "";
+	private publishedPub: LocalTrackPublication | null = null;
+	private remoteAudioElements = new Map<string, HTMLAudioElement>();
+	private remoteVolume = 1.0;
+	private remoteMuted = false;
+	public isSpeakerRole = false;
+	public isLiveKit = true;
+	public get isLegacy(): boolean {
+		return !this.isLiveKit;
+	}
+	public maxSpeakers = 8;
+	public v2Roster: VoiceParticipant[] = [];
+	public activeSpeakingNicks = new Set<string>();
+	private micLevel = 0;
+
+	public getMicLevel(): number {
+		return this.isMuted ? 0 : this.micLevel;
+	}
+
+	public isParticipantSpeaking(nick: string): boolean {
+		return this.activeSpeakingNicks.has(nick);
+	}
+
+	private micInitPromise: Promise<boolean> | null = null;
 	private mySeat: number | null = null;
 	private occupiedSeats: number[] = [];
 	private nodeUrl = "";
-
 	private sendWs: ((msg: ClientMessage) => void) | null = null;
 
 	private config: VoiceConfig = { ...DEFAULT_CONFIG };
@@ -106,11 +143,15 @@ export class VoiceManager {
 	}
 
 	public get broadcasting(): boolean {
-		return this.isBroadcasting;
+		return this.isLiveKit ? this.isSpeakerRole : this.isBroadcasting;
 	}
 
 	public get hasMicPermission(): boolean {
 		return this.micStream !== null;
+	}
+
+	public get speakerCount(): number {
+		return this.v2Roster.filter((p) => p.role === "speaker").length;
 	}
 
 	public setPttPressed(pressed: boolean): void {
@@ -172,7 +213,8 @@ export class VoiceManager {
 				});
 
 				this.micStream = stream;
-				const AudioContextClass = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+				const AudioContextClass = window.AudioContext ||
+					(window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
 				const ctx = new AudioContextClass();
 				this.audioCtx = ctx;
 
@@ -189,12 +231,7 @@ export class VoiceManager {
 				this.micGain.connect(this.localDestination);
 				this.micGain.connect(this.masterDestination);
 
-				// CORREÇÃO CRUCIAL PARA CHROMIUM/BRAVE/EDGE:
-				// Em navegadores Chromium, se um AudioContext não tiver NENHUM nó conectado ao `ctx.destination`,
-				// o motor Blink suspende a renderização de quantums de áudio para nós `MediaStreamAudioDestinationNode`,
-				// resultando em silêncio digital absoluto (-91 dB) transmitido no WebRTC!
-				// Conectamos um GainNode com volume 0 ao destination para forçar o loop de renderização do Chromium
-				// sem reproduzir o microfone no autofalante local do usuário.
+				// Loop de renderização com ganho 0 para Chromium / Blink
 				const dummyGain = ctx.createGain();
 				dummyGain.gain.value = 0;
 				this.micGain.connect(dummyGain);
@@ -206,8 +243,12 @@ export class VoiceManager {
 
 				this.updateGain();
 				this.startVad();
-				this.reconnectPeers();
-				this.checkBroadcasterRole();
+
+				if (!this.isLiveKit) {
+					this.reconnectPeers();
+					this.checkBroadcasterRole();
+				}
+
 				this.notify();
 				return true;
 			} catch (err) {
@@ -239,6 +280,15 @@ export class VoiceManager {
 			}
 		}
 
+		// Sincroniza track no LiveKit
+		if (this.publishedPub?.track) {
+			if (muted) {
+				void this.publishedPub.track.mute();
+			} else {
+				void this.publishedPub.track.unmute();
+			}
+		}
+
 		if (muted && this.currentTalking) {
 			this.currentTalking = false;
 			this.broadcastVoiceState();
@@ -251,6 +301,7 @@ export class VoiceManager {
 
 		this.vadInterval = window.setInterval(() => {
 			if (!this.micAnalyser || this.isMuted) {
+				this.micLevel = 0;
 				if (this.currentTalking) {
 					this.currentTalking = false;
 					this.broadcastVoiceState();
@@ -262,9 +313,10 @@ export class VoiceManager {
 			this.micAnalyser.getByteFrequencyData(dataArray);
 			let sum = 0;
 			for (let i = 0; i < dataArray.length; i++) {
-				sum += dataArray[i];
+				sum += dataArray[i]!;
 			}
 			const average = sum / dataArray.length;
+			this.micLevel = Math.min(100, Math.round((average / 128) * 100 * 2.2));
 			const talking = average > 18;
 
 			if (talking !== this.currentTalking) {
@@ -276,13 +328,277 @@ export class VoiceManager {
 	}
 
 	private broadcastVoiceState(): void {
-		if (this.mySeat === null || !this.sendWs) return;
+		if (!this.sendWs) return;
 		this.sendWs({
 			op: "voice_state",
 			talking: this.currentTalking,
 			muted: this.isMuted,
 		});
 	}
+
+	// ==========================================
+	// LIVEKIT SFU INTEGRATION
+	// ==========================================
+
+	public requestListenerToken(): void {
+		if (this.sendWs) {
+			this.sendWs({ op: "voice_token_req", role: "listener" });
+		}
+	}
+
+	public requestSpeakerRole(): void {
+		if (this.sendWs) {
+			this.sendWs({ op: "voice_token_req", role: "speaker" });
+		}
+	}
+
+	public leaveSpeakerRole(): void {
+		if (this.publishedPub && this.livekitRoom) {
+			try {
+				void this.livekitRoom.localParticipant.unpublishTrack(this.publishedPub.track!);
+			} catch {}
+			this.publishedPub = null;
+		}
+		this.isSpeakerRole = false;
+		if (this.sendWs) {
+			this.sendWs({ op: "voice_leave_speaker" });
+			this.sendWs({ op: "voice_token_req", role: "listener" });
+		}
+		this.notify();
+	}
+
+	public async handleTokenResponse(data: {
+		token: string;
+		url: string;
+		role: "listener" | "speaker";
+		backend: "livekit" | "legacy";
+	}): Promise<void> {
+		this.isLiveKit = data.backend === "livekit";
+
+		if (!this.isLiveKit) {
+			// Em modo legado, fecha LiveKit e mantém mesh ativo
+			if (this.livekitRoom) {
+				this.livekitRoom.disconnect();
+				this.livekitRoom = null;
+			}
+			return;
+		}
+
+		// Fecha legado se ativo
+		this.closeAllPeers();
+		this.stopBroadcast();
+
+		this.livekitToken = data.token;
+		this.livekitUrl = data.url;
+
+		if (data.role === "speaker") {
+			// O token de ouvinte anterior não possui permissão para publicar áudio.
+			// É mandatório reconectar com o novo token de speaker se não estivermos já como speaker conectado!
+			const shouldReconnect = !this.livekitRoom || this.livekitRoom.state !== "connected" || !this.isSpeakerRole;
+			if (shouldReconnect) {
+				await this.connectLiveKitRoom(data.url, data.token);
+			}
+			this.isSpeakerRole = true;
+			await this.publishLocalMicToLiveKit();
+		} else {
+			// Papel listener: se estava como speaker e saiu, reconecta como ouvinte
+			const shouldReconnect = !this.livekitRoom || this.livekitRoom.state !== "connected" || this.isSpeakerRole;
+			if (shouldReconnect) {
+				await this.connectLiveKitRoom(data.url, data.token);
+			}
+			this.isSpeakerRole = false;
+			if (this.publishedPub && this.livekitRoom) {
+				try {
+					void this.livekitRoom.localParticipant.unpublishTrack(this.publishedPub.track!);
+				} catch {}
+				this.publishedPub = null;
+			}
+		}
+		this.notify();
+	}
+
+	private async connectLiveKitRoom(url: string, token: string): Promise<void> {
+		if (this.livekitRoom) {
+			try {
+				this.livekitRoom.disconnect();
+			} catch {}
+			this.livekitRoom = null;
+			for (const el of this.remoteAudioElements.values()) {
+				try { el.remove(); } catch {}
+			}
+			this.remoteAudioElements.clear();
+		}
+
+		const room = new Room({
+			adaptiveStream: true,
+			dynacast: true,
+		});
+		this.livekitRoom = room;
+
+		room.on(RoomEvent.TrackSubscribed, (track: RemoteTrack, _pub: unknown, participant: RemoteParticipant) => {
+			if (track.kind === Track.Kind.Audio) {
+				const el = track.attach();
+				el.volume = this.remoteVolume;
+				el.muted = this.remoteMuted;
+				el.style.display = "none";
+				el.setAttribute("data-livekit-participant", participant.identity || "");
+				if (typeof document !== "undefined" && document.body) {
+					document.body.appendChild(el);
+				}
+				void el.play().catch((err: unknown) => {
+					console.warn("[Voice] Remote track play pending user gesture:", err);
+				});
+				this.remoteAudioElements.set(track.sid || participant.identity, el);
+			}
+		});
+
+		room.on(RoomEvent.TrackUnsubscribed, (track: RemoteTrack, _pub: unknown, participant: RemoteParticipant) => {
+			track.detach();
+			const key = track.sid || participant.identity;
+			const el = this.remoteAudioElements.get(key);
+			if (el) {
+				try { el.remove(); } catch {}
+				this.remoteAudioElements.delete(key);
+			}
+		});
+
+		room.on(RoomEvent.AudioPlaybackStatusChanged, () => {
+			if (!room.canPlaybackAudio) {
+				console.warn("[Voice] Audio playback blocked by browser. Unlocking on next user gesture.");
+			}
+		});
+
+		room.on(RoomEvent.ActiveSpeakersChanged, (speakers: Array<{ name?: string; identity?: string }>) => {
+			this.activeSpeakingNicks.clear();
+			for (const p of speakers) {
+				if (p.name) {
+					this.activeSpeakingNicks.add(p.name);
+				} else if (p.identity) {
+					const parts = p.identity.split("_");
+					if (parts.length >= 3) {
+						this.activeSpeakingNicks.add(decodeURIComponent(parts.slice(2).join("_")));
+					} else {
+						this.activeSpeakingNicks.add(p.identity);
+					}
+				}
+			}
+			this.notify();
+		});
+
+		room.on(RoomEvent.Disconnected, () => {
+			this.activeSpeakingNicks.clear();
+			for (const el of this.remoteAudioElements.values()) {
+				try { el.remove(); } catch {}
+			}
+			this.remoteAudioElements.clear();
+			this.publishedPub = null;
+			this.isSpeakerRole = false;
+			this.notify();
+		});
+
+		try {
+			await room.connect(url, token);
+			void room.startAudio().catch(() => {});
+		} catch (err) {
+			console.warn("[Voice] LiveKit connect failed:", err);
+		}
+	}
+
+	private async publishLocalMicToLiveKit(): Promise<void> {
+		if (!this.livekitRoom || this.livekitRoom.state !== "connected") return;
+		const ok = await this.initMicrophone();
+		if (!ok || !this.micStream) return;
+
+		// Prioriza a track nativa do microfone (getUserMedia) para transmissão direta ao LiveKit
+		const nativeTrack = this.micStream.getAudioTracks()[0];
+		const destTrack = this.localDestination?.stream.getAudioTracks()[0];
+		const audioTrack = nativeTrack || destTrack;
+		if (!audioTrack) return;
+
+		if (this.publishedPub) {
+			if (this.publishedPub.track === audioTrack) {
+				if (this.isMuted) {
+					audioTrack.enabled = false;
+					void this.publishedPub.track?.mute();
+				} else {
+					audioTrack.enabled = true;
+					void this.publishedPub.track?.unmute();
+				}
+				return;
+			}
+			try {
+				void this.livekitRoom.localParticipant.unpublishTrack(this.publishedPub.track!);
+			} catch {}
+			this.publishedPub = null;
+		}
+
+		try {
+			this.publishedPub = await this.livekitRoom.localParticipant.publishTrack(audioTrack, {
+				name: "microphone",
+				source: Track.Source.Microphone,
+			});
+			if (this.isMuted) {
+				audioTrack.enabled = false;
+				void this.publishedPub.track?.mute();
+			} else {
+				audioTrack.enabled = true;
+				void this.publishedPub.track?.unmute();
+			}
+		} catch (err) {
+			console.warn("[Voice] Failed to publish mic track to LiveKit:", err);
+		}
+	}
+
+	public handleVoiceRosterV2(data: {
+		speakersCount: number;
+		maxSpeakers: number;
+		participants: VoiceParticipant[];
+	}): void {
+		this.maxSpeakers = data.maxSpeakers;
+		this.v2Roster = data.participants;
+
+		// Sincroniza também roster por assento para manter badges P1..P4 retrocompatíveis
+		for (const p of data.participants) {
+			if (p.seat !== undefined) {
+				this.roster.set(p.seat, {
+					seat: p.seat,
+					talking: p.talking,
+					muted: p.muted,
+				});
+			}
+		}
+		this.notify();
+	}
+
+	public handleForceMute(data: { muted: boolean; reason?: string }): void {
+		if (data.muted) {
+			this.isPttActive = false;
+			this.isToggleMuted = true;
+			this.updateGain();
+			this.notify();
+		}
+	}
+
+	public setRemoteVolume(volume: number): void {
+		this.remoteVolume = Math.max(0, Math.min(1, volume));
+		for (const el of this.remoteAudioElements.values()) {
+			el.volume = this.remoteVolume;
+		}
+	}
+
+	public setRemoteMuted(muted: boolean): void {
+		this.remoteMuted = muted;
+		for (const el of this.remoteAudioElements.values()) {
+			el.muted = muted;
+			if (!muted && el.paused) {
+				void el.play().catch(() => {});
+			}
+		}
+	}
+
+	// ==========================================
+	// SESSION SYNC & LEGACY MESH SUPPORT
+	// ==========================================
 
 	public syncSession(
 		nodeUrl: string,
@@ -293,30 +609,25 @@ export class VoiceManager {
 		this.nodeUrl = nodeUrl;
 		this.sendWs = sendWs;
 
-		// CRUCIAL: Garante que os meus assentos estejam sempre no conjunto de assentos ocupados,
-		// mesmo antes de o servidor WebSocket enviar o broadcast de "status" com o novo array occupied.
 		const allOccupied = new Set<number>(occupied);
 		for (const s of mySeats) allOccupied.add(s);
 		this.occupiedSeats = Array.from(allOccupied).sort((a, b) => a - b);
 
 		const prevSeat = this.mySeat;
-		this.mySeat = mySeats.length > 0 ? mySeats[0] : null;
-
-		if (this.mySeat !== null && !this.micStream) {
-			void this.initMicrophone();
-		}
+		this.mySeat = mySeats.length > 0 ? mySeats[0]! : null;
 
 		if (this.audioCtx && this.audioCtx.state === "suspended") {
 			void this.audioCtx.resume().catch(() => {});
 		}
 
-		if (prevSeat !== this.mySeat) {
-			this.reconnectPeers();
-		} else {
-			this.updateMeshTopology();
+		if (!this.isLiveKit) {
+			if (prevSeat !== this.mySeat) {
+				this.reconnectPeers();
+			} else {
+				this.updateMeshTopology();
+			}
+			this.checkBroadcasterRole();
 		}
-
-		this.checkBroadcasterRole();
 	}
 
 	private reconnectPeers(): void {
@@ -427,7 +738,7 @@ export class VoiceManager {
 	}
 
 	public async handleSignal(fromSeat: number, data: any): Promise<void> {
-		if (this.mySeat === null) return;
+		if (this.mySeat === null || this.isLiveKit) return;
 
 		let pc = this.peers.get(fromSeat);
 
@@ -456,6 +767,7 @@ export class VoiceManager {
 	}
 
 	private checkBroadcasterRole(): void {
+		if (this.isLiveKit) return;
 		const leaderSeat = this.occupiedSeats.length > 0 ? this.occupiedSeats[0] : null;
 		const shouldBroadcast = this.mySeat !== null && this.mySeat === leaderSeat;
 
@@ -483,7 +795,6 @@ export class VoiceManager {
 			if (!this.whipHandle) {
 				this.isBroadcasting = false;
 				this.notify();
-				// Se ainda devemos transmitir, agenda nova tentativa automática
 				setTimeout(() => this.checkBroadcasterRole(), 2500);
 				return;
 			}
@@ -528,7 +839,15 @@ export class VoiceManager {
 		if (this.audioCtx && this.audioCtx.state === "suspended") {
 			void this.audioCtx.resume().catch(() => {});
 		}
+		if (this.livekitRoom) {
+			void this.livekitRoom.startAudio().catch(() => {});
+		}
 		for (const audio of this.peerAudios.values()) {
+			if (audio.paused) {
+				void audio.play().catch(() => {});
+			}
+		}
+		for (const audio of this.remoteAudioElements.values()) {
 			if (audio.paused) {
 				void audio.play().catch(() => {});
 			}
@@ -536,52 +855,40 @@ export class VoiceManager {
 	}
 
 	public async getDiagnostics(): Promise<Record<string, unknown>> {
-		let whipStats: Record<string, unknown> | null = null;
-		if (this.whipHandle?.pc) {
-			try {
-				const stats = await this.whipHandle.pc.getStats();
-				for (const report of stats.values()) {
-					if (report.type === "outbound-rtp" && report.kind === "audio") {
-						whipStats = {
-							bytesSent: report.bytesSent,
-							packetsSent: report.packetsSent,
-						};
-					}
-				}
-			} catch {}
-		}
-
 		let currentLevelPercent = 0;
 		if (this.micAnalyser) {
 			const buf = new Uint8Array(this.micAnalyser.frequencyBinCount);
 			this.micAnalyser.getByteFrequencyData(buf);
 			let sum = 0;
-			for (let i = 0; i < buf.length; i++) sum += buf[i];
+			for (let i = 0; i < buf.length; i++) sum += buf[i]!;
 			const avg = sum / buf.length;
 			currentLevelPercent = Math.round((avg / 255) * 100);
 		}
 
 		return {
-			role: this.mySeat !== null ? `Player (Seat ${this.mySeat + 1})` : "Spectator",
-			broadcaster: this.isBroadcasting ? "Active (WHIP)" : "Inactive",
+			backend: this.isLiveKit ? "LiveKit SFU" : "Legacy P2P Mesh",
+			livekitRoomState: this.livekitRoom?.state ?? "disconnected",
+			livekitParticipants: this.livekitRoom?.remoteParticipants.size ?? 0,
+			isSpeakerRole: this.isSpeakerRole,
+			speakerCount: `${this.speakerCount}/${this.maxSpeakers}`,
 			mode: this.config.mode,
 			isMuted: this.isMuted,
 			isTalking: this.currentTalking,
 			inputLevelPercent: `${currentLevelPercent}%`,
 			audioContextState: this.audioCtx?.state ?? "none",
-			audioContextTime: this.audioCtx ? `${this.audioCtx.currentTime.toFixed(1)}s` : "-",
 			micStreamActive: this.micStream?.active ?? false,
-			micTrackEnabled: this.micStream?.getAudioTracks()[0]?.enabled ?? false,
-			micGainValue: this.micGain?.gain.value ?? "-",
-			whipConnectionState: this.whipHandle?.pc.connectionState ?? "-",
-			whipIceState: this.whipHandle?.pc.iceConnectionState ?? "-",
-			whipStats: whipStats ?? "no stats yet",
+			remoteAudioCount: this.remoteAudioElements.size,
 			peerConnections: this.peers.size,
 		};
 	}
 
 	public destroy(): void {
 		if (this.vadInterval) clearInterval(this.vadInterval);
+		this.leaveSpeakerRole();
+		if (this.livekitRoom) {
+			this.livekitRoom.disconnect();
+			this.livekitRoom = null;
+		}
 		this.stopBroadcast();
 		this.closeAllPeers();
 
@@ -605,7 +912,10 @@ if (typeof globalThis !== "undefined") {
 	g.__voiceManager = voiceManager;
 	g.__voiceDebug = async () => {
 		const diag = await voiceManager.getDiagnostics();
-		console.log("%c=== [Voice] DIAGNÓSTICO DO MICROFONE / WHIP ===", "color: #00ff88; font-weight: bold; font-size: 14px;");
+		console.log(
+			"%c=== [Voice] DIAGNÓSTICO DO CANAL DE VOZ ===",
+			"color: #00ff88; font-weight: bold; font-size: 14px;",
+		);
 		console.table(diag);
 		return diag;
 	};

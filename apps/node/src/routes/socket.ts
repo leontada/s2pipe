@@ -33,13 +33,27 @@ import {
 	findSocketByNick,
 	getChatHistory,
 	getSocketNick,
+	hasCustomNick,
 	isChatEnabled,
+	isSocketMuted,
 	muteSocket,
 	removeSocket,
 	setChatEnabled,
 	setSocketNick,
 	unmuteSocket,
 } from "@/services/chat.ts";
+import {
+	getMaxSpeakers,
+	getSpeakersCount,
+	getVoiceRosterV2,
+	kickSpeakerByNick,
+	muteAllSpeakers,
+	muteSpeakerByNick,
+	releaseSpeaker,
+	requestListenerToken,
+	requestSpeakerToken,
+	updateSpeakerState,
+} from "@/services/voice-token.ts";
 import { PAD_COUNT, PadButton } from "@s2pipe/shared/types/pad";
 import type { ClientMessage, ServerMessage } from "@s2pipe/shared/types/node";
 
@@ -97,6 +111,18 @@ async function pushStatus(): Promise<void> {
 	pushAdminState();
 }
 
+function pushVoiceRosterV2(): void {
+	const message: ServerMessage = {
+		op: "voice_roster_v2",
+		data: {
+			speakersCount: getSpeakersCount(),
+			maxSpeakers: getMaxSpeakers(),
+			participants: getVoiceRosterV2(),
+		},
+	};
+	forEachViewer((v) => send(v, message));
+}
+
 function resetSeats(indices: number[]): void {
 	if (!indices.length) return;
 	for (const seat of indices) {
@@ -127,6 +153,14 @@ function bind(ws: WebSocket): void {
 	const greet = () => {
 		void currentStatus().then((status) => send(ws, status));
 		send(ws, { op: "voice_roster", seats: getVoiceRoster() });
+		send(ws, {
+			op: "voice_roster_v2",
+			data: {
+				speakersCount: getSpeakersCount(),
+				maxSpeakers: getMaxSpeakers(),
+				participants: getVoiceRosterV2(),
+			},
+		});
 		const userNick = getSocketNick(ws);
 		send(ws, {
 			op: "chat_init",
@@ -140,7 +174,7 @@ function bind(ws: WebSocket): void {
 	if (ws.readyState === WebSocket.OPEN) greet();
 	else ws.addEventListener("open", greet, { once: true });
 
-	ws.addEventListener("message", (event) => {
+	ws.addEventListener("message", async (event) => {
 		if (typeof event.data !== "string") return;
 		try {
 			const msg = JSON.parse(event.data) as ClientMessage;
@@ -336,6 +370,104 @@ function bind(ws: WebSocket): void {
 							});
 							pushAdminState();
 							void pushStatus();
+						} else {
+							send(ws, {
+								op: "chat_msg",
+								data: {
+									id: crypto.randomUUID(),
+									nick: "Sistema",
+									text: "Comando exclusivo para administradores.",
+									time: Date.now(),
+									isSystem: true,
+								},
+							});
+						}
+						return;
+					}
+
+					// Admin voice moderation commands: /voice mute, /voice kick, /voice mute-all, etc.
+					if (rawText.startsWith("/voice ")) {
+						if (isAdmin) {
+							const parts = rawText.slice(7).trim().split(/\s+/);
+							const subcmd = parts[0]?.toLowerCase();
+							const targetNick = parts[1] || "";
+
+							if (subcmd === "mute-all") {
+								const affected = muteAllSpeakers(true);
+								for (const sWs of affected) {
+									send(sWs, { op: "voice_force_mute", data: { muted: true, reason: "Silenciado pelo administrador." } });
+								}
+								pushVoiceRosterV2();
+								const notice = createMessage({
+									text: "Todos os microfones no canal de voz foram silenciados pelo administrador.",
+									nick: "Sistema",
+									isSystem: true,
+								});
+								if (notice) forEachViewer((v) => send(v, { op: "chat_msg", data: notice }));
+							} else if (subcmd === "unmute-all") {
+								const affected = muteAllSpeakers(false);
+								for (const sWs of affected) {
+									send(sWs, { op: "voice_force_mute", data: { muted: false } });
+								}
+								pushVoiceRosterV2();
+								const notice = createMessage({
+									text: "O silenciamento geral do canal de voz foi desativado pelo administrador.",
+									nick: "Sistema",
+									isSystem: true,
+								});
+								if (notice) forEachViewer((v) => send(v, { op: "chat_msg", data: notice }));
+							} else if (subcmd === "mute" && targetNick) {
+								const res = muteSpeakerByNick(targetNick, true);
+								const targetWs = findSocketByNick(targetNick);
+								if (targetWs) muteSocket(targetWs, 5);
+								if (res) {
+									send(res.ws, { op: "voice_force_mute", data: { muted: true, reason: "Você foi silenciado no canal de voz por um administrador." } });
+									pushVoiceRosterV2();
+								}
+								const notice = createMessage({
+									text: `O usuário "${targetNick}" foi silenciado no canal de voz.`,
+									nick: "Sistema",
+									isSystem: true,
+								});
+								if (notice) forEachViewer((v) => send(v, { op: "chat_msg", data: notice }));
+							} else if (subcmd === "unmute" && targetNick) {
+								const res = muteSpeakerByNick(targetNick, false);
+								const targetWs = findSocketByNick(targetNick);
+								if (targetWs) unmuteSocket(targetWs);
+								if (res) {
+									send(res.ws, { op: "voice_force_mute", data: { muted: false } });
+									pushVoiceRosterV2();
+								}
+								const notice = createMessage({
+									text: `O silenciamento de "${targetNick}" no canal de voz foi removido.`,
+									nick: "Sistema",
+									isSystem: true,
+								});
+								if (notice) forEachViewer((v) => send(v, { op: "chat_msg", data: notice }));
+							} else if (subcmd === "kick" && targetNick) {
+								const res = kickSpeakerByNick(targetNick);
+								if (res) {
+									send(res.ws, { op: "voice_force_mute", data: { muted: true, reason: "Você foi desconectado do microfone pelo administrador." } });
+									pushVoiceRosterV2();
+								}
+								const notice = createMessage({
+									text: `O usuário "${targetNick}" foi removido do microfone no canal de voz.`,
+									nick: "Sistema",
+									isSystem: true,
+								});
+								if (notice) forEachViewer((v) => send(v, { op: "chat_msg", data: notice }));
+							} else {
+								send(ws, {
+									op: "chat_msg",
+									data: {
+										id: crypto.randomUUID(),
+										nick: "Sistema",
+										text: "Uso: /voice mute <nick>, /voice unmute <nick>, /voice kick <nick>, /voice mute-all, /voice unmute-all",
+										time: Date.now(),
+										isSystem: true,
+									},
+								});
+							}
 						} else {
 							send(ws, {
 								op: "chat_msg",
@@ -564,6 +696,76 @@ function bind(ws: WebSocket): void {
 					void pushStatus();
 					return;
 				}
+				case "voice_token_req": {
+					const role = msg.role === "speaker" ? "speaker" : "listener";
+					const nick = getSocketNick(ws);
+					const seat = padOf(ws);
+
+					if (role === "speaker") {
+						if (!hasCustomNick(ws)) {
+							send(ws, {
+								op: "voice_token_err",
+								data: {
+									reason: "NICK_REQUIRED",
+									message: "Você precisa definir um apelido para falar no canal de voz.",
+								},
+							});
+							return;
+						}
+						const muteCheck = isSocketMuted(ws);
+						if (muteCheck.muted) {
+							send(ws, {
+								op: "voice_token_err",
+								data: {
+									reason: "MUTED",
+									message: `Você está silenciado (${muteCheck.remainingSec}s restantes) e não pode falar.`,
+								},
+							});
+							return;
+						}
+						const res = await requestSpeakerToken({ ws, nick, seat });
+						if (!res.ok) {
+							send(ws, {
+								op: "voice_token_err",
+								data: {
+									reason: res.reason,
+									message: res.message,
+								},
+							});
+							return;
+						}
+						send(ws, {
+							op: "voice_token_res",
+							data: {
+								token: res.token,
+								url: res.url,
+								role: "speaker",
+								backend: config.voiceBackend,
+							},
+						});
+						pushVoiceRosterV2();
+						return;
+					}
+
+					// Listener role
+					const res = await requestListenerToken({ nick, seat });
+					send(ws, {
+						op: "voice_token_res",
+						data: {
+							token: res.token,
+							url: res.url,
+							role: "listener",
+							backend: config.voiceBackend,
+						},
+					});
+					return;
+				}
+				case "voice_leave_speaker": {
+					if (releaseSpeaker(ws)) {
+						pushVoiceRosterV2();
+					}
+					return;
+				}
 				case "voice_signal": {
 					const senderSeat = padOf(ws);
 					if (senderSeat === undefined) return;
@@ -579,16 +781,24 @@ function bind(ws: WebSocket): void {
 					return;
 				}
 				case "voice_state": {
+					const talking = Boolean(msg.talking);
+					const muted = Boolean(msg.muted);
+					const isSpk = updateSpeakerState(ws, talking, muted);
+					if (isSpk) {
+						pushVoiceRosterV2();
+					}
+
 					const senderSeat = padOf(ws);
-					if (senderSeat === undefined) return;
-					setVoiceState(senderSeat, Boolean(msg.talking), Boolean(msg.muted));
-					const voiceUpdate: ServerMessage = {
-						op: "voice_state",
-						seat: senderSeat,
-						talking: Boolean(msg.talking),
-						muted: Boolean(msg.muted),
-					};
-					forEachViewer((v) => send(v, voiceUpdate));
+					if (senderSeat !== undefined) {
+						setVoiceState(senderSeat, talking, muted);
+						const voiceUpdate: ServerMessage = {
+							op: "voice_state",
+							seat: senderSeat,
+							talking,
+							muted,
+						};
+						forEachViewer((v) => send(v, voiceUpdate));
+					}
 					return;
 				}
 			}
@@ -601,6 +811,9 @@ function bind(ws: WebSocket): void {
 		clearInterval(heartbeat);
 		adminSockets.delete(ws);
 		removeSocket(ws);
+		if (releaseSpeaker(ws)) {
+			pushVoiceRosterV2();
+		}
 		const released = dropViewer(ws);
 		resetSeats(released);
 	});

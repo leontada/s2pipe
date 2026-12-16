@@ -59,6 +59,15 @@ export type VoiceSeatState = {
 	muted: boolean;
 };
 
+export type VoiceParticipant = {
+	identity: string;
+	nick: string;
+	seat?: number;
+	role: "listener" | "speaker";
+	talking: boolean;
+	muted: boolean;
+};
+
 export type ClientMessage =
 	| { op: "play"; data?: { count?: number }; pin?: string }
 	| { op: "watch" }
@@ -77,7 +86,9 @@ export type ClientMessage =
 	| { op: "chat_send"; text: string }
 	| { op: "chat_nick"; nick: string; silent?: boolean }
 	| { op: "voice_signal"; toSeat: number; data: unknown }
-	| { op: "voice_state"; talking: boolean; muted: boolean };
+	| { op: "voice_state"; talking: boolean; muted: boolean }
+	| { op: "voice_token_req"; role: "listener" | "speaker" }
+	| { op: "voice_leave_speaker" };
 
 export type ServerMessage =
 	| { op: "status"; data: StatusData }
@@ -96,5 +107,35 @@ export type ServerMessage =
 	| { op: "privacy_status"; data: { enabled: boolean } }
 	| { op: "voice_signal"; fromSeat: number; toSeat: number; data: unknown }
 	| { op: "voice_state"; seat: number; talking: boolean; muted: boolean }
-	| { op: "voice_roster"; seats: VoiceSeatState[] };
-
+	| { op: "voice_roster"; seats: VoiceSeatState[] }
+	| {
+		op: "voice_token_res";
+		data: {
+			token: string;
+			url: string;
+			role: "listener" | "speaker";
+			backend: "livekit" | "legacy";
+		};
+	  }
+	| {
+		op: "voice_token_err";
+		data: {
+			reason: "NICK_REQUIRED" | "MUTED" | "MAX_SPEAKERS_REACHED" | "FORBIDDEN" | string;
+			message: string;
+		};
+	  }
+	| {
+		op: "voice_roster_v2";
+		data: {
+			speakersCount: number;
+			maxSpeakers: number;
+			participants: VoiceParticipant[];
+		};
+	  }
+	| {
+		op: "voice_force_mute";
+		data: {
+			muted: boolean;
+			reason?: string;
+		};
+	  };

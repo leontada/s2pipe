@@ -1,9 +1,9 @@
 import { useSignal } from "@preact/signals";
 import { useEffect, useRef } from "preact/hooks";
-import { Activity, ArrowDown, Eye, EyeOff, Gamepad2, Home, Keyboard, Lock, Maximize, MessageSquare, Mic, MicOff, Minimize, Pause, Play as PlayIcon, Radio, Send, Settings, Shield, Smartphone, Trash2, UserX, Volume2, VolumeX, X, Zap } from "lucide-preact";
+import { Activity, ArrowDown, ChevronDown, Eye, EyeOff, Gamepad2, Home, Keyboard, Lock, Maximize, MessageSquare, Mic, MicOff, Minimize, Pause, PhoneOff, Play as PlayIcon, Radio, Send, Settings, Shield, Smartphone, Trash2, UserX, Volume2, VolumeX, X, Zap } from "lucide-preact";
 import { voiceManager, type VoiceMode } from "../utils/voice.ts";
 
-import type { AdminState, CaptureStatus, ChatMessage, ClientMessage, PicoStatus, ServerMessage } from "@s2pipe/shared/types/node";
+import type { AdminState, CaptureStatus, ChatMessage, ClientMessage, PicoStatus, ServerMessage, VoiceParticipant } from "@s2pipe/shared/types/node";
 import { neutralPad, PAD_COUNT, type PadState, samePad } from "@s2pipe/shared/types/pad";
 
 import {
@@ -121,6 +121,155 @@ function playChatChime(volume: number): void {
 	}
 }
 
+function playViewerJoinChime(volume: number): void {
+	if (volume <= 0 || typeof window === "undefined") return;
+	try {
+		const AudioContextClass = globalThis.AudioContext ||
+			(globalThis as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+		if (!AudioContextClass) return;
+		const ctx = new AudioContextClass();
+		if (ctx.state === "suspended") ctx.resume().catch(() => {});
+		const now = ctx.currentTime;
+		const masterGain = ctx.createGain();
+		masterGain.gain.setValueAtTime(volume * 0.22, now);
+		masterGain.connect(ctx.destination);
+
+		const osc = ctx.createOscillator();
+		const gain = ctx.createGain();
+		osc.type = "sine";
+		osc.frequency.setValueAtTime(659.25, now);
+		osc.frequency.exponentialRampToValueAtTime(880, now + 0.12);
+		gain.gain.setValueAtTime(0.7, now);
+		gain.gain.exponentialRampToValueAtTime(0.001, now + 0.2);
+		osc.connect(gain);
+		gain.connect(masterGain);
+		osc.start(now);
+		osc.stop(now + 0.2);
+
+		setTimeout(() => { try { ctx.close(); } catch {} }, 400);
+	} catch {}
+}
+
+function playPlayerJoinChime(volume: number): void {
+	if (volume <= 0 || typeof window === "undefined") return;
+	try {
+		const AudioContextClass = globalThis.AudioContext ||
+			(globalThis as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+		if (!AudioContextClass) return;
+		const ctx = new AudioContextClass();
+		if (ctx.state === "suspended") ctx.resume().catch(() => {});
+		const now = ctx.currentTime;
+		const masterGain = ctx.createGain();
+		masterGain.gain.setValueAtTime(volume * 0.3, now);
+		masterGain.connect(ctx.destination);
+
+		const osc1 = ctx.createOscillator();
+		const gain1 = ctx.createGain();
+		osc1.type = "triangle";
+		osc1.frequency.setValueAtTime(880, now);
+		gain1.gain.setValueAtTime(0.7, now);
+		gain1.gain.exponentialRampToValueAtTime(0.01, now + 0.12);
+		osc1.connect(gain1);
+		gain1.connect(masterGain);
+		osc1.start(now);
+		osc1.stop(now + 0.12);
+
+		const osc2 = ctx.createOscillator();
+		const gain2 = ctx.createGain();
+		osc2.type = "triangle";
+		osc2.frequency.setValueAtTime(1318.5, now + 0.08);
+		gain2.gain.setValueAtTime(0.001, now);
+		gain2.gain.setValueAtTime(0.9, now + 0.08);
+		gain2.gain.exponentialRampToValueAtTime(0.001, now + 0.28);
+		osc2.connect(gain2);
+		gain2.connect(masterGain);
+		osc2.start(now + 0.08);
+		osc2.stop(now + 0.28);
+
+		setTimeout(() => { try { ctx.close(); } catch {} }, 500);
+	} catch {}
+}
+
+function playVoiceJoinChime(volume: number): void {
+	if (volume <= 0 || typeof window === "undefined") return;
+	try {
+		const AudioContextClass = globalThis.AudioContext ||
+			(globalThis as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+		if (!AudioContextClass) return;
+		const ctx = new AudioContextClass();
+		if (ctx.state === "suspended") ctx.resume().catch(() => {});
+		const now = ctx.currentTime;
+		const masterGain = ctx.createGain();
+		masterGain.gain.setValueAtTime(volume * 0.32, now);
+		masterGain.connect(ctx.destination);
+
+		const osc1 = ctx.createOscillator();
+		const gain1 = ctx.createGain();
+		osc1.type = "sine";
+		osc1.frequency.setValueAtTime(440, now);
+		gain1.gain.setValueAtTime(0.6, now);
+		gain1.gain.exponentialRampToValueAtTime(0.001, now + 0.2);
+		osc1.connect(gain1);
+		gain1.connect(masterGain);
+		osc1.start(now);
+		osc1.stop(now + 0.2);
+
+		const osc2 = ctx.createOscillator();
+		const gain2 = ctx.createGain();
+		osc2.type = "sine";
+		osc2.frequency.setValueAtTime(659.25, now + 0.09);
+		gain2.gain.setValueAtTime(0.001, now);
+		gain2.gain.setValueAtTime(0.8, now + 0.09);
+		gain2.gain.exponentialRampToValueAtTime(0.001, now + 0.35);
+		osc2.connect(gain2);
+		gain2.connect(masterGain);
+		osc2.start(now + 0.09);
+		osc2.stop(now + 0.35);
+
+		setTimeout(() => { try { ctx.close(); } catch {} }, 500);
+	} catch {}
+}
+
+function playVoiceLeaveChime(volume: number): void {
+	if (volume <= 0 || typeof window === "undefined") return;
+	try {
+		const AudioContextClass = globalThis.AudioContext ||
+			(globalThis as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+		if (!AudioContextClass) return;
+		const ctx = new AudioContextClass();
+		if (ctx.state === "suspended") ctx.resume().catch(() => {});
+		const now = ctx.currentTime;
+		const masterGain = ctx.createGain();
+		masterGain.gain.setValueAtTime(volume * 0.28, now);
+		masterGain.connect(ctx.destination);
+
+		const osc1 = ctx.createOscillator();
+		const gain1 = ctx.createGain();
+		osc1.type = "sine";
+		osc1.frequency.setValueAtTime(587.33, now);
+		gain1.gain.setValueAtTime(0.6, now);
+		gain1.gain.exponentialRampToValueAtTime(0.001, now + 0.18);
+		osc1.connect(gain1);
+		gain1.connect(masterGain);
+		osc1.start(now);
+		osc1.stop(now + 0.18);
+
+		const osc2 = ctx.createOscillator();
+		const gain2 = ctx.createGain();
+		osc2.type = "sine";
+		osc2.frequency.setValueAtTime(392, now + 0.08);
+		gain2.gain.setValueAtTime(0.001, now);
+		gain2.gain.setValueAtTime(0.7, now + 0.08);
+		gain2.gain.exponentialRampToValueAtTime(0.001, now + 0.32);
+		osc2.connect(gain2);
+		gain2.connect(masterGain);
+		osc2.start(now + 0.08);
+		osc2.stop(now + 0.32);
+
+		setTimeout(() => { try { ctx.close(); } catch {} }, 500);
+	} catch {}
+}
+
 function picoTitle(pico: PicoStatus | null): string | undefined {
 	if (!pico) return undefined;
 	if (pico.error) return pico.error;
@@ -210,6 +359,20 @@ export default function Play({ nodeUrl, relayUrl, nodeLocked, turnstileSiteKey }
 	const voiceRoster = useSignal<Map<number, { seat: number; talking: boolean; muted: boolean }>>(new Map());
 	const voiceMode = useSignal<VoiceMode>(voiceManager.activeMode);
 	const voiceBroadcasting = useSignal(false);
+	const isSpeakerRole = useSignal(false);
+	const voiceSpeakersCount = useSignal(0);
+	const voiceMaxSpeakers = useSignal(8);
+	const voiceNickModalOpen = useSignal(false);
+	const voiceNickInput = useSignal("");
+	const voiceNickError = useSignal("");
+	const voiceWidgetExpanded = useSignal(true);
+	const isVoiceVolHovered = useSignal(false);
+	const isVoiceVolDragging = useSignal(false);
+	const micLevel = useSignal(0);
+	const voiceRosterV2List = useSignal<VoiceParticipant[]>([]);
+	const activeSpeakingNicksList = useSignal<Set<string>>(new Set());
+	const prevVoiceSpeakersRef = useRef<Set<string>>(new Set());
+	const hasReceivedVoiceRosterRef = useRef(false);
 	const fill = useSignal(false);
 	const showStats = useSignal(false);
 	const stats = useSignal<StreamStats | null>(null);
@@ -297,6 +460,9 @@ export default function Play({ nodeUrl, relayUrl, nodeLocked, turnstileSiteKey }
 			const timer = setTimeout(() => {
 				playersAlert.value = false;
 			}, 900);
+			if (occupied.value.length > prevPlayersRef.current && chatSoundVolume.value > 0) {
+				playPlayerJoinChime(chatSoundVolume.value);
+			}
 			return () => clearTimeout(timer);
 		}
 		prevPlayersRef.current = occupied.value.length;
@@ -308,6 +474,9 @@ export default function Play({ nodeUrl, relayUrl, nodeLocked, turnstileSiteKey }
 			const timer = setTimeout(() => {
 				viewersAlert.value = false;
 			}, 900);
+			if (viewersCount.value > prevViewersRef.current && chatSoundVolume.value > 0) {
+				playViewerJoinChime(chatSoundVolume.value);
+			}
 			return () => clearTimeout(timer);
 		}
 		prevViewersRef.current = viewersCount.value;
@@ -701,12 +870,14 @@ export default function Play({ nodeUrl, relayUrl, nodeLocked, turnstileSiteKey }
 				// L'audio peut échouer sans bloquer la vidéo
 			}
 
-			// Espectadores escutam a conversa dos jogadores via WHEP broadcast resiliente
-			connectVoiceRef.current = () => {
-				if (!cancelled && !hasSeat) void connectVoice(activeUrl);
-			};
-			if (!hasSeat && occupied.value.length > 0) {
-				void connectVoice(activeUrl);
+			// Espectadores escutam a conversa dos jogadores via WHEP broadcast resiliente (apenas modo legado)
+			if (voiceManager.isLegacy) {
+				connectVoiceRef.current = () => {
+					if (!cancelled && !hasSeat) void connectVoice(activeUrl);
+				};
+				if (!hasSeat && occupied.value.length > 0) {
+					void connectVoice(activeUrl);
+				}
 			}
 		};
 
@@ -767,6 +938,8 @@ export default function Play({ nodeUrl, relayUrl, nodeLocked, turnstileSiteKey }
 						send(socket, { op: "admin_login", password: savedAdmin });
 					}
 				} catch {}
+				// Conecta proativamente no canal de voz como ouvinte (< 0.5s)
+				voiceManager.requestListenerToken();
 				const count = virtualPrefs.value.enabled ? 1 : chosen.value.length;
 				if (count > 0) {
 					pendingPlays.current += 1;
@@ -974,6 +1147,57 @@ export default function Play({ nodeUrl, relayUrl, nodeLocked, turnstileSiteKey }
 						voiceManager.updateSeatState(msg.seat, msg.talking, msg.muted);
 					} else if (msg.op === "voice_roster") {
 						voiceManager.updateRoster(msg.seats);
+					} else if (msg.op === "voice_token_res") {
+						void voiceManager.handleTokenResponse(msg.data);
+						isSpeakerRole.value = voiceManager.isSpeakerRole;
+					} else if (msg.op === "voice_token_err") {
+						if (msg.data.reason === "NICK_REQUIRED") {
+							voiceNickModalOpen.value = true;
+							voiceNickInput.value = chatNick.value || "";
+							voiceNickError.value = "";
+						} else {
+							toast(`⚠️ Canal de voz: ${msg.data.message}`);
+						}
+					} else if (msg.op === "voice_roster_v2") {
+						voiceManager.handleVoiceRosterV2(msg.data);
+						voiceSpeakersCount.value = msg.data.speakersCount;
+						voiceMaxSpeakers.value = msg.data.maxSpeakers;
+						voiceRosterV2List.value = [...msg.data.participants];
+
+						const currentIdentities = new Set(
+							msg.data.participants.map((p: VoiceParticipant) => p.identity || p.nick),
+						);
+						if (!hasReceivedVoiceRosterRef.current) {
+							hasReceivedVoiceRosterRef.current = true;
+							prevVoiceSpeakersRef.current = currentIdentities;
+						} else {
+							const prev = prevVoiceSpeakersRef.current;
+							let joined = false;
+							let left = false;
+							for (const id of currentIdentities) {
+								if (!prev.has(id)) {
+									joined = true;
+									break;
+								}
+							}
+							if (!joined) {
+								for (const id of prev) {
+									if (!currentIdentities.has(id)) {
+										left = true;
+										break;
+									}
+								}
+							}
+							if (joined && chatSoundVolume.value > 0) {
+								playVoiceJoinChime(chatSoundVolume.value);
+							} else if (left && chatSoundVolume.value > 0) {
+								playVoiceLeaveChime(chatSoundVolume.value);
+							}
+							prevVoiceSpeakersRef.current = currentIdentities;
+						}
+					} else if (msg.op === "voice_force_mute") {
+						voiceManager.handleForceMute(msg.data);
+						if (msg.data.reason) toast(`⚠️ ${msg.data.reason}`);
 					} else if (msg.op === "ping") {
 						send(socket, { op: "pong" });
 					}
@@ -993,6 +1217,8 @@ export default function Play({ nodeUrl, relayUrl, nodeLocked, turnstileSiteKey }
 				playing.value = false;
 				inputMuted.value = false;
 				adminAuthed.value = false;
+				hasReceivedVoiceRosterRef.current = false;
+				prevVoiceSpeakersRef.current = new Set();
 				if (!isClosed) {
 					retryTimer = globalThis.setTimeout(connectWs, 1500);
 				}
@@ -1263,7 +1489,7 @@ export default function Play({ nodeUrl, relayUrl, nodeLocked, turnstileSiteKey }
 			onKey(event);
 			const target = event.target as HTMLElement | null;
 			if (target && (target.tagName === "INPUT" || target.tagName === "SELECT" || target.tagName === "TEXTAREA")) return;
-			if (event.code === voiceManager.getConfig().pttKey && voiceManager.activeMode === "ptt") {
+			if (event.code === voiceManager.getConfig().pttKey && voiceManager.activeMode === "ptt" && voiceManager.isSpeakerRole) {
 				voiceManager.setPttPressed(true);
 			}
 		};
@@ -1271,7 +1497,7 @@ export default function Play({ nodeUrl, relayUrl, nodeLocked, turnstileSiteKey }
 		const onKeyUp = (event: KeyboardEvent) => {
 			const target = event.target as HTMLElement | null;
 			if (target && (target.tagName === "INPUT" || target.tagName === "SELECT" || target.tagName === "TEXTAREA")) return;
-			if (event.code === voiceManager.getConfig().pttKey && voiceManager.activeMode === "ptt") {
+			if (event.code === voiceManager.getConfig().pttKey && voiceManager.activeMode === "ptt" && voiceManager.isSpeakerRole) {
 				voiceManager.setPttPressed(false);
 			}
 		};
@@ -1284,6 +1510,18 @@ export default function Play({ nodeUrl, relayUrl, nodeLocked, turnstileSiteKey }
 		});
 	}, []);
 
+	useEffect(() => {
+		const onGlobalPointerUp = () => {
+			if (isVoiceVolDragging.value) {
+				isVoiceVolDragging.value = false;
+			}
+		};
+		globalThis.addEventListener("pointerup", onGlobalPointerUp);
+		return () => {
+			globalThis.removeEventListener("pointerup", onGlobalPointerUp);
+		};
+	}, []);
+
 	// Sincronização do VoiceManager (Eventos locais, status dos peers e microfone)
 	useEffect(() => {
 		const update = () => {
@@ -1292,11 +1530,28 @@ export default function Play({ nodeUrl, relayUrl, nodeLocked, turnstileSiteKey }
 			voiceRoster.value = new Map(voiceManager.roster);
 			voiceMode.value = voiceManager.activeMode;
 			voiceBroadcasting.value = voiceManager.broadcasting;
+			isSpeakerRole.value = voiceManager.isSpeakerRole;
+			voiceSpeakersCount.value = voiceManager.speakerCount;
+			voiceMaxSpeakers.value = voiceManager.maxSpeakers;
+			voiceRosterV2List.value = [...voiceManager.v2Roster];
+			activeSpeakingNicksList.value = new Set(voiceManager.activeSpeakingNicks);
 		};
 		update();
 		const unsub = voiceManager.subscribe(update);
 		return unsub;
 	}, []);
+
+	// Loop suave do VU Meter do microfone quando estiver com permissão de falar
+	useEffect(() => {
+		if (!isSpeakerRole.value) {
+			micLevel.value = 0;
+			return;
+		}
+		const interval = setInterval(() => {
+			micLevel.value = voiceManager.getMicLevel();
+		}, 60);
+		return () => clearInterval(interval);
+	}, [isSpeakerRole.value]);
 
 	// Sincronização da malha de voz com assentos e servidor WebSocket
 	useEffect(() => {
@@ -1347,9 +1602,13 @@ export default function Play({ nodeUrl, relayUrl, nodeLocked, turnstileSiteKey }
 			}
 		}
 
+		// Sincroniza áudio remoto do LiveKit SFU
+		const isVoiceMuted = voiceMuted.value || stealthMode.value;
+		voiceManager.setRemoteMuted(isVoiceMuted);
+		voiceManager.setRemoteVolume(voiceVolume.value);
+
 		const voiceAudio = voiceRef.current?.audio;
 		if (voiceAudio) {
-			const isVoiceMuted = voiceMuted.value || stealthMode.value;
 			voiceAudio.muted = isVoiceMuted;
 			voiceAudio.volume = voiceVolume.value;
 			if (!isVoiceMuted && voiceAudio.paused) {
@@ -1970,71 +2229,678 @@ export default function Play({ nodeUrl, relayUrl, nodeLocked, turnstileSiteKey }
 							{activeFeed.value}
 						</dd>
 					</div>
-					<div>
-						<dt>Call</dt>
-						<dd class={seats.value.length > 0 ? (voiceBroadcasting.value ? "stat-good" : "stat-warn") : (voiceRef.current ? "stat-good" : "stat-warn")}>
-							{seats.value.length > 0
-								? (voiceBroadcasting.value ? (isTalking.value ? "🎙️ Falando" : (isVoiceActive.value ? "Online (Mudo)" : "PTT Espera")) : "Conectando...")
-								: (voiceRef.current ? (voiceMuted.value ? "Mutado" : `Ouvindo (${Math.round(voiceVolume.value * 100)}%)`) : "Sem sinal")}
-						</dd>
-					</div>
 				</dl>
 			)}
 
 			<div class={`play-hud ${uiHidden.value ? "ui-hidden" : ""}`} onClick={(event) => event.stopPropagation()}>
+				<style>{`
+					/* Garantia de Layout e Contenção no HUD */
+					.play-top {
+						display: flex !important;
+						flex-direction: row !important;
+						flex-wrap: nowrap !important;
+						justify-content: space-between !important;
+						align-items: flex-start !important;
+						width: 100% !important;
+						pointer-events: none !important;
+					}
+					.play-top-left-panel {
+						display: flex !important;
+						flex-direction: column !important;
+						align-items: flex-start !important;
+						gap: 8px !important;
+						max-width: 270px !important;
+						flex: 0 0 auto !important;
+						pointer-events: auto !important;
+					}
+					.play-slots {
+						display: flex !important;
+						flex-direction: row !important;
+						flex-wrap: nowrap !important;
+						align-items: center !important;
+						margin-left: auto !important;
+						flex: 0 0 auto !important;
+						pointer-events: auto !important;
+					}
+					.play-voice-card {
+						display: flex !important;
+						flex-direction: column !important;
+						gap: 7px !important;
+						width: 250px !important;
+						background: rgba(15, 23, 42, 0.85) !important;
+						backdrop-filter: blur(16px) !important;
+						-webkit-backdrop-filter: blur(16px) !important;
+						border: 1px solid rgba(255, 255, 255, 0.12) !important;
+						border-radius: 10px !important;
+						box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45) !important;
+						padding: 7px 9px !important;
+						pointer-events: auto !important;
+						box-sizing: border-box !important;
+					}
+					.voice-card-controls {
+						display: flex !important;
+						flex-direction: row !important;
+						align-items: center !important;
+						justify-content: space-between !important;
+						gap: 8px !important;
+						width: 100% !important;
+					}
+					.voice-card-speaker-row {
+						display: flex !important;
+						flex-direction: row !important;
+						align-items: center !important;
+						gap: 6px !important;
+						flex: 1 !important;
+						min-width: 0 !important;
+					}
+					.voice-vol-container {
+						display: inline-flex !important;
+						flex-direction: row !important;
+						align-items: center !important;
+						background: rgba(255, 255, 255, 0.06) !important;
+						border: 1px solid rgba(255, 255, 255, 0.1) !important;
+						border-radius: 6px !important;
+						padding: 2px 6px !important;
+						height: 28px !important;
+						cursor: pointer !important;
+						box-sizing: border-box !important;
+						transition: background 0.15s ease, border-color 0.15s ease !important;
+					}
+					.voice-vol-container:hover,
+					.voice-vol-container:focus-within,
+					.voice-vol-container.is-open {
+						background: rgba(255, 255, 255, 0.12) !important;
+						border-color: rgba(56, 189, 248, 0.35) !important;
+					}
+					.voice-vol-btn {
+						background: transparent !important;
+						border: none !important;
+						color: #94a3b8 !important;
+						cursor: pointer !important;
+						padding: 0 !important;
+						display: inline-flex !important;
+						align-items: center !important;
+						justify-content: center !important;
+						transition: color 0.15s ease !important;
+					}
+					.voice-vol-btn:hover {
+						color: #fff !important;
+					}
+					.voice-vol-slider-wrap {
+						display: inline-flex !important;
+						flex-direction: row !important;
+						align-items: center !important;
+						gap: 5px !important;
+						width: 0 !important;
+						max-width: 0 !important;
+						opacity: 0 !important;
+						overflow: hidden !important;
+						pointer-events: none !important;
+						transition: width 0.2s cubic-bezier(0.16, 1, 0.3, 1),
+						            max-width 0.2s cubic-bezier(0.16, 1, 0.3, 1),
+						            opacity 0.15s ease,
+						            margin 0.2s ease !important;
+						margin-left: 0 !important;
+					}
+					.voice-vol-container:hover .voice-vol-slider-wrap,
+					.voice-vol-container:focus-within .voice-vol-slider-wrap,
+					.voice-vol-container.is-open .voice-vol-slider-wrap {
+						width: 95px !important;
+						max-width: 95px !important;
+						opacity: 1 !important;
+						pointer-events: auto !important;
+						margin-left: 5px !important;
+					}
+					.voice-vol-range {
+						-webkit-appearance: none !important;
+						appearance: none !important;
+						width: 58px !important;
+						height: 4px !important;
+						border-radius: 2px !important;
+						background: rgba(255, 255, 255, 0.25) !important;
+						outline: none !important;
+						cursor: pointer !important;
+						margin: 0 !important;
+						padding: 0 !important;
+					}
+					.voice-vol-range::-webkit-slider-thumb {
+						-webkit-appearance: none !important;
+						appearance: none !important;
+						width: 10px !important;
+						height: 10px !important;
+						border-radius: 50% !important;
+						background: #38bdf8 !important;
+						cursor: pointer !important;
+						box-shadow: 0 0 5px rgba(56, 189, 248, 0.7) !important;
+					}
+					.voice-vol-range::-moz-range-thumb {
+						width: 10px !important;
+						height: 10px !important;
+						border-radius: 50% !important;
+						background: #38bdf8 !important;
+						cursor: pointer !important;
+						border: none !important;
+						box-shadow: 0 0 5px rgba(56, 189, 248, 0.7) !important;
+					}
+					.voice-vol-pct-text {
+						font-size: 0.65rem !important;
+						font-weight: 600 !important;
+						color: #cbd5e1 !important;
+						font-variant-numeric: tabular-nums !important;
+						min-width: 26px !important;
+						text-align: right !important;
+						user-select: none !important;
+					}
+					.voice-discord-roster {
+						display: flex !important;
+						flex-direction: column !important;
+						gap: 4px !important;
+						max-height: 140px !important;
+						overflow-y: auto !important;
+						padding-top: 5px !important;
+						border-top: 1px solid rgba(255, 255, 255, 0.08) !important;
+					}
+					.voice-roster-row {
+						display: flex !important;
+						flex-direction: row !important;
+						align-items: center !important;
+						gap: 8px !important;
+						padding: 3px 6px !important;
+						border-radius: 6px !important;
+						background: rgba(255, 255, 255, 0.02) !important;
+						transition: background 0.15s ease, border-color 0.15s ease !important;
+						border: 1px solid transparent !important;
+						box-sizing: border-box !important;
+					}
+					.voice-roster-row:hover {
+						background: rgba(255, 255, 255, 0.06) !important;
+					}
+					.voice-roster-row.is-speaking {
+						background: rgba(34, 197, 94, 0.12) !important;
+						border-color: rgba(34, 197, 94, 0.3) !important;
+					}
+					.voice-roster-avatar {
+						width: 22px !important;
+						height: 22px !important;
+						min-width: 22px !important;
+						border-radius: 50% !important;
+						display: inline-flex !important;
+						align-items: center !important;
+						justify-content: center !important;
+						flex-shrink: 0 !important;
+						background: #1e293b;
+						color: #94a3b8;
+						font-size: 10px;
+						font-weight: 700;
+						line-height: 1;
+						border: 1px solid rgba(255, 255, 255, 0.15);
+						transition: all 0.15s ease !important;
+						user-select: none !important;
+					}
+					.voice-roster-avatar.speaking-glow {
+						background: #064e3b !important;
+						color: #34d399 !important;
+						border-color: #22c55e !important;
+						box-shadow: 0 0 0 2px #22c55e, 0 0 10px rgba(34, 197, 94, 0.65) !important;
+						animation: voice-avatar-glow 1.2s ease-in-out infinite alternate !important;
+					}
+					@keyframes voice-avatar-glow {
+						0% {
+							box-shadow: 0 0 0 1.5px #22c55e, 0 0 6px rgba(34, 197, 94, 0.4);
+						}
+						100% {
+							box-shadow: 0 0 0 2.5px #4ade80, 0 0 14px rgba(74, 222, 128, 0.85);
+						}
+					}
+					.avatar-seat-text,
+					.avatar-initial-text {
+						font-size: 10px !important;
+						font-weight: 700 !important;
+						line-height: 1 !important;
+						text-transform: uppercase !important;
+					}
+					.voice-roster-name {
+						font-size: 0.75rem !important;
+						font-weight: 500 !important;
+						color: #e2e8f0 !important;
+						white-space: nowrap !important;
+						overflow: hidden !important;
+						text-overflow: ellipsis !important;
+						flex: 1 !important;
+					}
+					.voice-roster-row.is-speaking .voice-roster-name {
+						color: #4ade80 !important;
+						font-weight: 600 !important;
+					}
+					.voice-you-tag {
+						font-size: 0.68rem !important;
+						color: #38bdf8 !important;
+						font-weight: 600 !important;
+						margin-left: 4px !important;
+					}
+					.voice-soundwave-indicator {
+						display: inline-flex !important;
+						align-items: center !important;
+						gap: 2px !important;
+						height: 12px !important;
+					}
+					.voice-soundwave-indicator::before,
+					.voice-soundwave-indicator::after {
+						content: "" !important;
+						display: inline-block !important;
+						width: 2px !important;
+						background: #4ade80 !important;
+						border-radius: 1px !important;
+						animation: voice-bar 0.6s ease-in-out infinite alternate !important;
+					}
+					.voice-soundwave-indicator::before {
+						height: 10px !important;
+					}
+					.voice-soundwave-indicator::after {
+						height: 6px !important;
+						animation-delay: 0.25s !important;
+					}
+					@keyframes voice-bar {
+						0% { height: 4px; }
+						100% { height: 12px; }
+					}
+				`}</style>
 				<div class="play-top">
-					<div class="play-brand-group">
-						<button
-							type="button"
-							class="play-brand brand-interactive"
-							title={uiHidden.value ? "Restaurar interface (Delete)" : "Ocultar interface (Delete)"}
-							onClick={(e: MouseEvent) => {
-								e.stopPropagation();
-								uiHidden.value = !uiHidden.value;
-								if (uiHidden.value) {
-									if (settings.value) settings.value = false;
-									if (chatOpen.value) chatOpen.value = false;
-								}
-							}}
-						>
-							<span>NS2</span> Arcade
-						</button>
-						<div class="play-brand-pill">
+					<div class="play-top-left-panel">
+						<div class="play-brand-group">
 							<button
 								type="button"
-								class={`play-metric-chat ${chatUnread.value > 0 ? "has-unread" : ""} ${chatAlert.value ? "metric-alert" : ""}`}
-								title={chatUnread.value > 0 ? `${chatUnread.value} nova(s) mensagem(ns) (Clique para abrir)` : "Chat da sala"}
+								class="play-brand brand-interactive"
+								title={uiHidden.value ? "Restaurar interface (Delete)" : "Ocultar interface (Delete)"}
 								onClick={(e: MouseEvent) => {
 									e.stopPropagation();
-									chatOpen.value = !chatOpen.value;
-									if (chatOpen.value) {
-										chatUnread.value = 0;
-										chatNewBelowCount.value = 0;
-										isChatAtBottomRef.current = true;
-										if (uiHidden.value) uiHidden.value = false;
-										setTimeout(() => {
-											chatMessagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
-										}, 50);
+									uiHidden.value = !uiHidden.value;
+									if (uiHidden.value) {
+										if (settings.value) settings.value = false;
+										if (chatOpen.value) chatOpen.value = false;
 									}
 								}}
 							>
-								<MessageSquare size={13} aria-hidden="true" />
+								<span>NS2</span> Arcade
 							</button>
-							<div class="play-pill-divider" />
-							<div
-								class={`play-metric-badge metric-players ${playersAlert.value ? "metric-alert" : ""}`}
-								title={`${occupied.value.length} jogador(es) ativo(s)`}
-							>
-								<Gamepad2 size={13} aria-hidden="true" />
-								<span class="metric-val">{occupied.value.length}</span>
+							<div class="play-brand-pill">
+								<button
+									type="button"
+									class={`play-metric-chat ${chatUnread.value > 0 ? "has-unread" : ""} ${chatAlert.value ? "metric-alert" : ""}`}
+									title={chatUnread.value > 0 ? `${chatUnread.value} nova(s) mensagem(ns) (Clique para abrir)` : "Chat da sala"}
+									onClick={(e: MouseEvent) => {
+										e.stopPropagation();
+										chatOpen.value = !chatOpen.value;
+										if (chatOpen.value) {
+											chatUnread.value = 0;
+											chatNewBelowCount.value = 0;
+											isChatAtBottomRef.current = true;
+											if (uiHidden.value) uiHidden.value = false;
+											setTimeout(() => {
+												chatMessagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
+											}, 50);
+										}
+									}}
+								>
+									<MessageSquare size={13} aria-hidden="true" />
+								</button>
+								<div class="play-pill-divider" />
+								<div
+									class={`play-metric-badge metric-players ${playersAlert.value ? "metric-alert" : ""}`}
+									title={`${occupied.value.length} jogador(es) ativo(s)`}
+								>
+									<Gamepad2 size={13} aria-hidden="true" />
+									<span class="metric-val">{occupied.value.length}</span>
+								</div>
+								<div class="play-pill-divider" />
+								<div
+									class={`play-metric-badge metric-viewers ${viewersAlert.value ? "metric-alert" : ""}`}
+									title={`${viewersCount.value} espectador(es) assistindo`}
+								>
+									<Eye size={13} aria-hidden="true" />
+									<span class="metric-val">{viewersCount.value}</span>
+								</div>
 							</div>
-							<div class="play-pill-divider" />
-							<div
-								class={`play-metric-badge metric-viewers ${viewersAlert.value ? "metric-alert" : ""}`}
-								title={`${viewersCount.value} espectador(es) assistindo`}
-							>
-								<Eye size={13} aria-hidden="true" />
-								<span class="metric-val">{viewersCount.value}</span>
+						</div>
+
+						{/* Card do Canal de Voz (Controles + YouTube Volume + VU Meter + Overlay Discord) */}
+						<div
+							class="play-voice-card"
+							onClick={(e: MouseEvent) => e.stopPropagation()}
+							style={{
+								display: "flex",
+								flexDirection: "column",
+								gap: "7px",
+								width: "250px",
+								background: "rgba(15, 23, 42, 0.85)",
+								backdropFilter: "blur(16px)",
+								WebkitBackdropFilter: "blur(16px)",
+								border: "1px solid rgba(255, 255, 255, 0.12)",
+								borderRadius: "10px",
+								boxShadow: "0 8px 24px rgba(0, 0, 0, 0.45)",
+								padding: "7px 9px",
+								pointerEvents: "auto",
+								boxSizing: "border-box",
+							}}
+						>
+							<div class="voice-card-controls">
+								{!isSpeakerRole.value ? (
+									<button
+										type="button"
+										class="btn btn-sm btn-primary voice-card-join-btn"
+										style={{
+											flex: 1,
+											display: "inline-flex",
+											alignItems: "center",
+											justifyContent: "center",
+											gap: "6px",
+											background: "linear-gradient(135deg, #0284c7 0%, #0369a1 100%)",
+											color: "#ffffff",
+											border: "1px solid rgba(56, 189, 248, 0.4)",
+											borderRadius: "6px",
+											padding: "4px 8px",
+											fontSize: "0.72rem",
+											fontWeight: 600,
+											cursor: "pointer",
+											height: "28px",
+											whiteSpace: "nowrap",
+										}}
+										onClick={() => {
+											const hasCustom = localStorage.getItem("ns2_has_custom_nick") === "1";
+											if (!hasCustom) {
+												voiceNickInput.value = chatNick.value || "";
+												voiceNickError.value = "";
+												voiceNickModalOpen.value = true;
+												return;
+											}
+											void voiceManager.initMicrophone();
+											voiceManager.requestSpeakerRole();
+										}}
+									>
+										<Mic size={14} />
+										<span>Entrar na Voz</span>
+									</button>
+								) : (
+									<div class="voice-card-speaker-row">
+										<button
+											type="button"
+											class={`btn btn-sm voice-card-mic-btn ${isVoiceActive.value ? "is-talking" : "is-muted"}`}
+											style={{
+												flex: 1,
+												display: "inline-flex",
+												alignItems: "center",
+												justifyContent: "center",
+												gap: "5px",
+												borderRadius: "6px",
+												padding: "4px 8px",
+												fontSize: "0.72rem",
+												fontWeight: 600,
+												height: "28px",
+												cursor: "pointer",
+												border: isVoiceActive.value
+													? (isTalking.value ? "1px solid rgba(74, 222, 128, 0.45)" : "1px solid rgba(56, 189, 248, 0.35)")
+													: "1px solid rgba(239, 68, 68, 0.35)",
+												background: isVoiceActive.value
+													? (isTalking.value ? "rgba(34, 197, 94, 0.22)" : "rgba(56, 189, 248, 0.12)")
+													: "rgba(239, 68, 68, 0.18)",
+												color: isVoiceActive.value
+													? (isTalking.value ? "#4ade80" : "#38bdf8")
+													: "#f87171",
+												whiteSpace: "nowrap",
+												transition: "all 0.15s ease",
+											}}
+											onClick={() => {
+												if (!voiceManager.hasMicPermission) {
+													void voiceManager.initMicrophone();
+												} else {
+													voiceManager.toggleMute();
+												}
+											}}
+											title={isVoiceActive.value ? "Mutar microfone" : "Desmutar microfone"}
+										>
+											{isVoiceActive.value ? <Mic size={14} /> : <MicOff size={14} />}
+											<span>{isVoiceActive.value ? (isTalking.value ? "Falando" : "Capturando") : "Mudo"}</span>
+										</button>
+										<button
+											type="button"
+											class="btn btn-sm btn-danger voice-card-leave-btn"
+											title="Sair do canal de voz"
+											style={{
+												background: "rgba(239, 68, 68, 0.14)",
+												color: "#f87171",
+												border: "1px solid rgba(239, 68, 68, 0.3)",
+												borderRadius: "6px",
+												padding: "4px 7px",
+												height: "28px",
+												cursor: "pointer",
+												display: "inline-flex",
+												alignItems: "center",
+												justifyContent: "center",
+											}}
+											onClick={() => {
+												voiceManager.leaveSpeakerRole();
+												toast("Você saiu do canal de voz.");
+											}}
+										>
+											<PhoneOff size={13} />
+										</button>
+									</div>
+								)}
+
+								{/* Controle de Volume expansível estilo YouTube */}
+								{(() => {
+									const isVolOpen = isVoiceVolHovered.value || isVoiceVolDragging.value;
+									return (
+										<div
+											class={`voice-vol-container ${isVolOpen ? "is-open" : ""}`}
+											onMouseEnter={() => {
+												isVoiceVolHovered.value = true;
+											}}
+											onMouseLeave={() => {
+												isVoiceVolHovered.value = false;
+											}}
+											style={{
+												display: "inline-flex",
+												alignItems: "center",
+												background: isVolOpen ? "rgba(255, 255, 255, 0.12)" : "rgba(255, 255, 255, 0.06)",
+												border: isVolOpen ? "1px solid rgba(56, 189, 248, 0.35)" : "1px solid rgba(255, 255, 255, 0.1)",
+												borderRadius: "6px",
+												padding: "2px 6px",
+												height: "28px",
+												transition: "all 0.15s ease",
+											}}
+										>
+											<button
+												type="button"
+												class="voice-vol-btn"
+												title={voiceMuted.value ? "Desmutar Vozes (Clique para ouvir)" : `Volume da Call: ${Math.round(voiceVolume.value * 100)}%`}
+												onClick={(e: MouseEvent) => {
+													e.stopPropagation();
+													const next = !voiceMuted.value;
+													voiceMuted.value = next;
+													voiceManager.setRemoteMuted(next);
+													if (!next && voiceRef.current?.audio) {
+														voiceRef.current.audio.muted = false;
+														void voiceRef.current.audio.play().catch(() => {});
+													}
+												}}
+												style={{
+													background: "transparent",
+													border: "none",
+													color: voiceMuted.value || voiceVolume.value === 0 ? "#f87171" : "#94a3b8",
+													cursor: "pointer",
+													padding: "0",
+													display: "inline-flex",
+													alignItems: "center",
+													justifyContent: "center",
+												}}
+											>
+												{voiceMuted.value || voiceVolume.value === 0 ? <VolumeX size={15} /> : <Volume2 size={15} />}
+											</button>
+											<div
+												class="voice-vol-slider-wrap"
+												onClick={(e: MouseEvent) => e.stopPropagation()}
+												style={{
+													display: "inline-flex",
+													alignItems: "center",
+													gap: "5px",
+													width: isVolOpen ? "95px" : "0px",
+													maxWidth: isVolOpen ? "95px" : "0px",
+													opacity: isVolOpen ? 1 : 0,
+													overflow: "hidden",
+													pointerEvents: isVolOpen ? "auto" : "none",
+													marginLeft: isVolOpen ? "6px" : "0px",
+													transition: "width 0.2s cubic-bezier(0.16, 1, 0.3, 1), max-width 0.2s cubic-bezier(0.16, 1, 0.3, 1), opacity 0.15s ease, margin 0.2s ease",
+												}}
+											>
+												<input
+													type="range"
+													class="voice-vol-range"
+													min="0"
+													max="1"
+													step="0.05"
+													value={voiceMuted.value ? 0 : voiceVolume.value}
+													title={`Volume da Call: ${Math.round(voiceVolume.value * 100)}%`}
+													onPointerDown={(e: PointerEvent) => {
+														e.stopPropagation();
+														isVoiceVolDragging.value = true;
+													}}
+													onInput={(e: Event) => {
+														e.stopPropagation();
+														const val = Number((e.target as HTMLInputElement).value);
+														voiceVolume.value = val;
+														if (voiceMuted.value && val > 0) {
+															voiceMuted.value = false;
+															voiceManager.setRemoteMuted(false);
+														}
+														voiceManager.setRemoteVolume(val);
+													}}
+													onChange={(e: Event) => {
+														e.stopPropagation();
+														const val = Number((e.target as HTMLInputElement).value);
+														voiceVolume.value = val;
+														voiceManager.setRemoteVolume(val);
+													}}
+													style={{
+														width: "58px",
+														height: "4px",
+														cursor: "pointer",
+													}}
+												/>
+												<span
+													class="voice-vol-pct-text"
+													style={{
+														fontSize: "0.65rem",
+														fontWeight: 600,
+														color: "#cbd5e1",
+														minWidth: "26px",
+														textAlign: "right",
+														userSelect: "none",
+													}}
+												>
+													{voiceMuted.value ? "0%" : `${Math.round(voiceVolume.value * 100)}%`}
+												</span>
+											</div>
+										</div>
+									);
+								})()}
+							</div>
+
+							{/* VU Meter animado quando estiver com voz ativa */}
+							{isSpeakerRole.value && (
+								<div class="voice-vu-container" title={`Nível do Microfone: ${micLevel.value}%`}>
+									<div class="voice-vu-track">
+										<div
+											class="voice-vu-fill"
+											style={{
+												width: `${isVoiceActive.value ? micLevel.value : 0}%`,
+												opacity: isVoiceActive.value ? 1 : 0.3,
+											}}
+										/>
+									</div>
+								</div>
+							)}
+
+							{/* Overlay Discord - Lista de Participantes com Glow ao Falar */}
+							<div class="voice-discord-roster">
+								{voiceRosterV2List.value.length === 0 ? (
+									<div class="voice-roster-empty">Canal de voz em silêncio</div>
+								) : (
+									voiceRosterV2List.value.map((p: VoiceParticipant) => {
+										const isMe = p.nick === chatNick.value;
+										const isSpeaking = Boolean(
+											(isMe && isTalking.value) ||
+											activeSpeakingNicksList.value.has(p.nick) ||
+											(p.identity && activeSpeakingNicksList.value.has(p.identity)) ||
+											p.talking ||
+											(p.seat !== undefined && voiceRoster.value.get(p.seat)?.talking)
+										);
+										const initial = p.nick ? p.nick.charAt(0).toUpperCase() : "?";
+
+										return (
+											<div
+												key={p.identity || p.nick}
+												class={`voice-roster-row ${isSpeaking ? "is-speaking" : ""} ${p.muted ? "is-muted" : ""}`}
+												style={{
+													display: "flex",
+													flexDirection: "row",
+													alignItems: "center",
+													gap: "8px",
+													padding: "3px 6px",
+													borderRadius: "6px",
+													background: isSpeaking ? "rgba(34, 197, 94, 0.12)" : "rgba(255, 255, 255, 0.02)",
+													borderColor: isSpeaking ? "rgba(34, 197, 94, 0.3)" : "transparent",
+													transition: "all 0.15s ease",
+												}}
+											>
+												<div
+													class={`voice-roster-avatar ${isSpeaking ? "speaking-glow" : ""}`}
+													style={{
+														width: "22px",
+														height: "22px",
+														minWidth: "22px",
+														borderRadius: "50%",
+														display: "inline-flex",
+														alignItems: "center",
+														justifyContent: "center",
+														flexShrink: 0,
+														background: isSpeaking ? "#064e3b" : "#1e293b",
+														color: isSpeaking ? "#34d399" : "#94a3b8",
+														border: isSpeaking ? "1.5px solid #22c55e" : "1px solid rgba(255, 255, 255, 0.15)",
+														boxShadow: isSpeaking ? "0 0 0 2px #22c55e, 0 0 10px rgba(34, 197, 94, 0.65)" : "none",
+														transition: "all 0.15s ease",
+													}}
+												>
+													{p.seat !== undefined ? (
+														<span class="avatar-seat-text" style={{ fontSize: "10px", fontWeight: 700, color: "#38bdf8" }}>P{p.seat + 1}</span>
+													) : (
+														<span class="avatar-initial-text" style={{ fontSize: "10px", fontWeight: 700 }}>{initial}</span>
+													)}
+												</div>
+												<span
+													class="voice-roster-name"
+													title={p.nick}
+													style={{
+														fontSize: "0.75rem",
+														fontWeight: isSpeaking ? 600 : 500,
+														color: isSpeaking ? "#4ade80" : "#e2e8f0",
+														whiteSpace: "nowrap",
+														overflow: "hidden",
+														textOverflow: "ellipsis",
+														flex: 1,
+													}}
+												>
+													{p.nick}
+													{isMe && <span class="voice-you-tag" style={{ marginLeft: "4px", fontSize: "0.68rem", color: "#38bdf8", fontWeight: 600 }}>(Você)</span>}
+												</span>
+												<div class="voice-roster-status-icons" style={{ display: "inline-flex", alignItems: "center", gap: "4px", flexShrink: 0 }}>
+													{p.muted && <MicOff size={11} class="icon-muted" style={{ color: "#f87171" }} />}
+													{isSpeaking && <span class="voice-soundwave-indicator" />}
+												</div>
+											</div>
+										);
+									})
+								)}
 							</div>
 						</div>
 					</div>
@@ -2245,42 +3111,75 @@ export default function Play({ nodeUrl, relayUrl, nodeLocked, turnstileSiteKey }
 						>
 							{muted.value ? <VolumeX size={16} /> : <Volume2 size={16} />}
 						</button>
-						{seats.value.length > 0 ? (
-							<button
-								type="button"
-								class="btn btn-icon play-voice-btn"
-								data-talking={isTalking.value ? "true" : undefined}
-								data-muted={isVoiceActive.value ? undefined : "true"}
-								title={voiceMode.value === "ptt"
-									? `Microfone (Push-to-Talk: Segure [V] para falar)`
-									: (isVoiceActive.value ? "Microfone Ativo (Clique para Mutar)" : "Microfone Mutado (Clique para Desmutar)")}
-								onClick={() => {
+						{/* Botão de Ouvir Canal de Voz (Mudo/Volume para todos) */}
+						<button
+							type="button"
+							class="btn btn-icon"
+							aria-label={voiceMuted.value ? "Desmutar Vozes da Sala" : "Mutar Vozes da Sala"}
+							title={voiceMuted.value ? "Canal de Voz Mutado (Clique para ouvir)" : `Canal de Voz (${Math.round(voiceVolume.value * 100)}%)`}
+							onClick={() => {
+								const next = !voiceMuted.value;
+								voiceMuted.value = next;
+								voiceManager.setRemoteMuted(next);
+								if (!next && voiceRef.current?.audio) {
+									voiceRef.current.audio.muted = false;
+									void voiceRef.current.audio.play().catch(() => {});
+								}
+							}}
+						>
+							{voiceMuted.value ? <VolumeX size={16} style={{ color: "#f87171" }} /> : <Radio size={16} style={{ color: "#38bdf8" }} />}
+						</button>
+
+						{/* Botão de Falar / Microfone (Acessível a Jogadores e Espectadores) */}
+						<button
+							type="button"
+							class={`btn btn-icon play-voice-btn ${isSpeakerRole.value ? "is-speaker" : ""}`}
+							data-talking={isTalking.value ? "true" : undefined}
+							data-muted={isVoiceActive.value ? undefined : "true"}
+							title={
+								isSpeakerRole.value
+									? (voiceMode.value === "ptt"
+										? "Microfone Ativo (Push-to-Talk: Segure [V] para falar)"
+										: (isVoiceActive.value ? "Microfone Aberto (Clique para Mutar)" : "Microfone Mutado (Clique para Desmutar)"))
+									: `Entrar no Canal de Voz (${voiceSpeakersCount.value}/${voiceMaxSpeakers.value} falando)`
+							}
+							onClick={() => {
+								if (!isSpeakerRole.value) {
+									const hasCustom = localStorage.getItem("ns2_has_custom_nick") === "1";
+									if (!hasCustom) {
+										voiceNickInput.value = chatNick.value || "";
+										voiceNickError.value = "";
+										voiceNickModalOpen.value = true;
+										return;
+									}
+									void voiceManager.initMicrophone();
+									voiceManager.requestSpeakerRole();
+								} else {
 									if (!voiceManager.hasMicPermission) {
 										void voiceManager.initMicrophone();
 									} else {
 										voiceManager.toggleMute();
 									}
-								}}
-							>
-								{isVoiceActive.value ? <Mic size={16} /> : <MicOff size={16} />}
-								{voiceMode.value === "ptt" && <span class="voice-ptt-badge">V</span>}
-							</button>
-						) : (
+								}
+							}}
+						>
+							{isSpeakerRole.value && isVoiceActive.value ? <Mic size={16} /> : <MicOff size={16} />}
+							{isSpeakerRole.value && voiceMode.value === "ptt" && <span class="voice-ptt-badge">V</span>}
+							{!isSpeakerRole.value && <span class="voice-count-badge">{voiceSpeakersCount.value}/{voiceMaxSpeakers.value}</span>}
+						</button>
+
+						{/* Botão para Sair do Microfone (Liberar vaga) */}
+						{isSpeakerRole.value && (
 							<button
 								type="button"
-								class="btn btn-icon"
-								aria-label={voiceMuted.value ? "Desmutar Vozes da Sala" : "Mutar Vozes da Sala"}
-								title={voiceMuted.value ? "Vozes da Sala Mutadas (Clique para ouvir)" : `Vozes da Sala (${Math.round(voiceVolume.value * 100)}%)`}
+								class="btn btn-icon voice-leave-btn"
+								title="Sair do microfone (liberar vaga para outros)"
 								onClick={() => {
-									const next = !voiceMuted.value;
-									voiceMuted.value = next;
-									if (!next && voiceRef.current?.audio) {
-										voiceRef.current.audio.muted = false;
-										void voiceRef.current.audio.play().catch(() => {});
-									}
+									voiceManager.leaveSpeakerRole();
+									toast("Você saiu do microfone. Continuando como ouvinte.");
 								}}
 							>
-								{voiceMuted.value ? <MicOff size={16} /> : <Radio size={16} />}
+								<PhoneOff size={14} />
 							</button>
 						)}
 						<button
@@ -2526,34 +3425,32 @@ export default function Play({ nodeUrl, relayUrl, nodeLocked, turnstileSiteKey }
 						/>
 					</label>
 
-					{seats.value.length > 0 && (
-						<div class="field">
-							<span>Modo de Transmissão de Voz</span>
-							<div class="voice-mode-tabs">
-								<button
-									type="button"
-									class="voice-mode-tab"
-									data-active={voiceMode.value === "ptt" ? "true" : undefined}
-									onClick={() => voiceManager.setMode("ptt")}
-								>
-									Push-to-Talk (Tecla [V])
-								</button>
-								<button
-									type="button"
-									class="voice-mode-tab"
-									data-active={voiceMode.value === "vad" ? "true" : undefined}
-									onClick={() => voiceManager.setMode("vad")}
-								>
-									Detecção Contínua (VAD)
-								</button>
-							</div>
-							{voiceBroadcasting.value && (
-								<p class="settings-hint" style="color: #4ade80; font-size: 0.75rem; margin-top: 4px;">
-									✨ Você é o Broadcaster Master (mixando vozes para os espectadores).
-								</p>
-							)}
+					<div class="field">
+						<span>Modo de Transmissão de Voz</span>
+						<div class="voice-mode-tabs">
+							<button
+								type="button"
+								class="voice-mode-tab"
+								data-active={voiceMode.value === "ptt" ? "true" : undefined}
+								onClick={() => voiceManager.setMode("ptt")}
+							>
+								Push-to-Talk (Tecla [V])
+							</button>
+							<button
+								type="button"
+								class="voice-mode-tab"
+								data-active={voiceMode.value === "vad" ? "true" : undefined}
+								onClick={() => voiceManager.setMode("vad")}
+							>
+								Detecção Contínua (VAD)
+							</button>
 						</div>
-					)}
+						{voiceBroadcasting.value && (
+							<p class="settings-hint" style="color: #4ade80; font-size: 0.75rem; margin-top: 4px;">
+								✨ Microfone ativo no canal de voz LiveKit.
+							</p>
+						)}
+					</div>
 
 					<div class="settings-divider" />
 					<section class="play-help">
@@ -3000,6 +3897,77 @@ export default function Play({ nodeUrl, relayUrl, nodeLocked, turnstileSiteKey }
 								</button>
 								<button type="submit" class="btn btn-primary">
 									Submit &amp; Play
+								</button>
+							</div>
+						</form>
+					</div>
+				</div>
+			)}
+
+			{voiceNickModalOpen.value && (
+				<div class="play-modal-overlay" onClick={() => voiceNickModalOpen.value = false}>
+					<div class="play-modal-card" onClick={(event) => event.stopPropagation()}>
+						<div class="play-modal-header">
+							<div class="play-modal-title">
+								<Mic size={18} />
+								<h3>Canal de Voz: Apelido Necessário</h3>
+							</div>
+							<button
+								type="button"
+								class="btn btn-icon"
+								aria-label="Fechar"
+								onClick={() => voiceNickModalOpen.value = false}
+							>
+								<X size={16} />
+							</button>
+						</div>
+						<form
+							onSubmit={(e) => {
+								e.preventDefault();
+								const raw = voiceNickInput.value.trim();
+								if (raw.length < 2 || raw.length > 24) {
+									voiceNickError.value = "Use de 2 a 24 caracteres.";
+									return;
+								}
+								updateNick(raw);
+								try {
+									localStorage.setItem("ns2_has_custom_nick", "1");
+									localStorage.setItem("ns2_arcade_nick", raw);
+								} catch {}
+								chatNick.value = raw;
+								voiceNickModalOpen.value = false;
+								toast(`Apelido definido como "${raw}". Conectando microfone...`);
+								void voiceManager.initMicrophone();
+								setTimeout(() => {
+									voiceManager.requestSpeakerRole();
+								}, 80);
+							}}
+							class="play-modal-form"
+						>
+							<p class="play-modal-desc">
+								Para falar no canal de voz, por favor escolha um apelido exclusivo (mínimo 2 caracteres).
+							</p>
+							<input
+								id="voice-nick-input"
+								name="voiceNick"
+								type="text"
+								class="play-modal-input"
+								placeholder="Seu apelido..."
+								autoFocus
+								maxLength={24}
+								value={voiceNickInput.value}
+								onInput={(event) => {
+									voiceNickInput.value = (event.target as HTMLInputElement).value;
+									voiceNickError.value = "";
+								}}
+							/>
+							{voiceNickError.value && <p class="play-modal-error">{voiceNickError.value}</p>}
+							<div class="play-modal-actions">
+								<button type="button" class="btn" onClick={() => voiceNickModalOpen.value = false}>
+									Cancelar
+								</button>
+								<button type="submit" class="btn btn-primary">
+									Entrar na Voz
 								</button>
 							</div>
 						</form>
