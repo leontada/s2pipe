@@ -1,9 +1,9 @@
 import { useSignal } from "@preact/signals";
 import { useEffect, useRef } from "preact/hooks";
-import { Activity, ArrowDown, ChevronDown, Eye, EyeOff, Gamepad2, Home, Keyboard, Lock, Maximize, MessageSquare, Mic, MicOff, Minimize, Pause, PhoneOff, Play as PlayIcon, Radio, Send, Settings, Shield, Smartphone, Trash2, UserX, Volume2, VolumeX, X, Zap } from "lucide-preact";
+import { Activity, ArrowDown, ChevronDown, Eye, EyeOff, Gamepad2, Home, Keyboard, Lock, Maximize, MessageSquare, Mic, MicOff, Minimize, Pause, PhoneOff, Play as PlayIcon, Radio, Send, Settings, Shield, Smartphone, Trash2, Users, UserX, Volume2, VolumeX, X, Zap } from "lucide-preact";
 import { voiceManager, type VoiceMode } from "../utils/voice.ts";
 
-import type { AdminState, CaptureStatus, ChatMessage, ClientMessage, PicoStatus, ServerMessage, VoiceParticipant } from "@s2pipe/shared/types/node";
+import type { AdminState, CaptureStatus, ChatMessage, ChatUser, ClientMessage, PicoStatus, ServerMessage, VoiceParticipant } from "@s2pipe/shared/types/node";
 import { neutralPad, PAD_COUNT, type PadState, samePad } from "@s2pipe/shared/types/pad";
 
 import {
@@ -410,6 +410,11 @@ export default function Play({ nodeUrl, relayUrl, nodeLocked, turnstileSiteKey }
 	const chatEnabled = useSignal(true);
 	const chatNick = useSignal("");
 	const chatMessages = useSignal<ChatMessage[]>([]);
+	const chatUsers = useSignal<ChatUser[]>([]);
+	const chatUsersOverflow = useSignal(false);
+	const chatUsersExpanded = useSignal(false);
+	const chatPresenceListRef = useRef<HTMLDivElement>(null);
+	const chatPresenceWrapRef = useRef<HTMLDivElement>(null);
 	const chatInput = useSignal("");
 	const chatUnread = useSignal(0);
 	const chatEditingNick = useSignal(false);
@@ -641,6 +646,62 @@ export default function Play({ nodeUrl, relayUrl, nodeLocked, turnstileSiteKey }
 	function toggleAdminPrivacy(enabled: boolean): void {
 		send(wsRef.current, { op: "admin_toggle_privacy", enabled });
 	}
+
+	// Detecta se a lista de nicks no chat ultrapassa 1 linha para habilitar o dropdown
+	useEffect(() => {
+		if (!chatOpen.value) {
+			chatUsersExpanded.value = false;
+			return;
+		}
+		const el = chatPresenceListRef.current;
+		if (!el) return;
+
+		const measure = () => {
+			const node = chatPresenceListRef.current;
+			if (!node) return;
+			const btnAllowance = chatUsersOverflow.value ? 26 : 0;
+			const overflows = node.scrollWidth > node.clientWidth + btnAllowance + 1;
+			if (overflows !== chatUsersOverflow.value) {
+				chatUsersOverflow.value = overflows;
+			}
+			if (!overflows && chatUsersExpanded.value) {
+				chatUsersExpanded.value = false;
+			}
+		};
+
+		const raf = requestAnimationFrame(measure);
+		let ro: ResizeObserver | null = null;
+		if (typeof ResizeObserver !== "undefined") {
+			ro = new ResizeObserver(() => measure());
+			ro.observe(el);
+		}
+		return () => {
+			cancelAnimationFrame(raf);
+			ro?.disconnect();
+		};
+	}, [chatOpen.value, chatUsers.value]);
+
+	// Fecha dropdown de usuários online ao clicar fora ou apertar Escape
+	useEffect(() => {
+		if (!chatUsersExpanded.value) return;
+		const onDocClick = (e: MouseEvent) => {
+			const wrap = chatPresenceWrapRef.current;
+			if (wrap && !wrap.contains(e.target as Node)) {
+				chatUsersExpanded.value = false;
+			}
+		};
+		const onKey = (e: KeyboardEvent) => {
+			if (e.key === "Escape") {
+				chatUsersExpanded.value = false;
+			}
+		};
+		document.addEventListener("mousedown", onDocClick);
+		document.addEventListener("keydown", onKey);
+		return () => {
+			document.removeEventListener("mousedown", onDocClick);
+			document.removeEventListener("keydown", onKey);
+		};
+	}, [chatUsersExpanded.value]);
 
 	// Cloudflare Turnstile Gatekeeper com Resiliência Anti-Bloqueador
 	useEffect(() => {
@@ -1073,8 +1134,13 @@ export default function Play({ nodeUrl, relayUrl, nodeLocked, turnstileSiteKey }
 						} catch {}
 						chatNick.value = chosenNick;
 						chatMessages.value = msg.data.history.slice(-100);
+						if (Array.isArray(msg.data.users)) {
+							chatUsers.value = msg.data.users;
+						}
 						isChatAtBottomRef.current = true;
 						chatNewBelowCount.value = 0;
+					} else if (msg.op === "chat_users") {
+						chatUsers.value = msg.data.users;
 					} else if (msg.op === "chat_msg") {
 						chatMessages.value = [...chatMessages.value, msg.data].slice(-100);
 						if (!msg.data.isSystem && msg.data.nick !== chatNick.value) {
@@ -3700,53 +3766,142 @@ export default function Play({ nodeUrl, relayUrl, nodeLocked, turnstileSiteKey }
 					</div>
 
 					<div class="chat-user-bar">
-						{chatEditingNick.value ? (
-							<form
-								class="chat-nick-form"
-								onSubmit={(e) => {
-									e.preventDefault();
-									if (chatNewNickInput.value.trim()) {
-										updateNick(chatNewNickInput.value.trim());
+						<div class="chat-presence-wrap" ref={chatPresenceWrapRef}>
+							<div
+								class={`chat-presence-row ${chatUsersOverflow.value ? "is-expandable" : ""}`}
+								onClick={() => {
+									if (chatUsersOverflow.value || chatUsersExpanded.value) {
+										chatUsersExpanded.value = !chatUsersExpanded.value;
 									}
 								}}
 							>
-								<input
-									type="text"
-									id="chat-new-nick"
-									name="chat-new-nick"
-									autoComplete="off"
-									maxLength={24}
-									value={chatNewNickInput.value}
-									onInput={(e) => (chatNewNickInput.value = (e.target as HTMLInputElement).value)}
-									placeholder="Novo apelido..."
-									autoFocus
-								/>
-								<button type="submit" class="btn btn-xs btn-primary">Salvar</button>
-								<button
-									type="button"
-									class="btn btn-xs"
-									onClick={() => (chatEditingNick.value = false)}
+								<span
+									class="chat-presence-count"
+									title={`${chatUsers.value.length} pessoa(s) no chat agora`}
 								>
-									Cancelar
-								</button>
-							</form>
-						) : (
-							<div class="chat-nick-display">
-								<span class="chat-nick-label">Seu Apelido:</span>
-								<span class="chat-current-nick">{chatNick.value || "Visitante"}</span>
-								<button
-									type="button"
-									class="chat-nick-edit-btn"
-									title="Alterar seu apelido"
-									onClick={() => {
-										chatNewNickInput.value = chatNick.value;
-										chatEditingNick.value = true;
+									<Users size={12} />
+									<span>{chatUsers.value.length}</span>
+								</span>
+								<div
+									class={`chat-presence-list ${chatUsersOverflow.value && !chatUsersExpanded.value ? "has-overflow" : ""}`}
+									ref={chatPresenceListRef}
+								>
+									{chatUsers.value.length === 0 ? (
+										<span class="chat-presence-empty">Conectando...</span>
+									) : (
+										chatUsers.value.map((u, idx) => {
+											const isMe = u.nick === chatNick.value;
+											const hasSeat = typeof u.seat === "number" && u.seat >= 0 && u.seat < PAD_COUNT;
+											return (
+												<span
+													key={`${u.nick}-${idx}`}
+													class={`chat-presence-chip ${isMe ? "is-me" : ""}`}
+													title={hasSeat ? `${u.nick} (P${u.seat! + 1})` : u.nick}
+												>
+													{hasSeat && (
+														<span class={`chat-presence-seat player-${u.seat! + 1}`}>P{u.seat! + 1}</span>
+													)}
+													{u.isAdmin && <span class="chat-presence-admin">ADM</span>}
+													<span class="chat-presence-nick">{u.nick}</span>
+												</span>
+											);
+										})
+									)}
+								</div>
+								{(chatUsersOverflow.value || chatUsersExpanded.value) && (
+									<button
+										type="button"
+										class={`chat-presence-toggle ${chatUsersExpanded.value ? "open" : ""}`}
+										aria-expanded={chatUsersExpanded.value}
+										title={chatUsersExpanded.value ? "Recolher lista" : `Ver todas as ${chatUsers.value.length} pessoas no chat`}
+										onClick={(e) => {
+											e.stopPropagation();
+											chatUsersExpanded.value = !chatUsersExpanded.value;
+										}}
+									>
+										<ChevronDown size={14} />
+									</button>
+								)}
+							</div>
+
+							{chatUsersExpanded.value && (
+								<div class="chat-presence-dropdown" onClick={(e) => e.stopPropagation()}>
+									<div class="chat-presence-dropdown-header">
+										<Users size={12} />
+										<span>No chat agora ({chatUsers.value.length})</span>
+									</div>
+									<div class="chat-presence-dropdown-list">
+										{chatUsers.value.map((u, idx) => {
+											const isMe = u.nick === chatNick.value;
+											const hasSeat = typeof u.seat === "number" && u.seat >= 0 && u.seat < PAD_COUNT;
+											return (
+												<span
+													key={`dd-${u.nick}-${idx}`}
+													class={`chat-presence-chip ${isMe ? "is-me" : ""}`}
+												>
+													{hasSeat && (
+														<span class={`chat-presence-seat player-${u.seat! + 1}`}>P{u.seat! + 1}</span>
+													)}
+													{u.isAdmin && <span class="chat-presence-admin">ADM</span>}
+													<span class="chat-presence-nick">{u.nick}</span>
+													{isMe && <span class="chat-presence-me-tag">(você)</span>}
+												</span>
+											);
+										})}
+									</div>
+								</div>
+							)}
+						</div>
+
+						<div class="chat-nick-row">
+							{chatEditingNick.value ? (
+								<form
+									class="chat-nick-form"
+									onSubmit={(e) => {
+										e.preventDefault();
+										if (chatNewNickInput.value.trim()) {
+											updateNick(chatNewNickInput.value.trim());
+										}
 									}}
 								>
-									Alterar
-								</button>
-							</div>
-						)}
+									<input
+										type="text"
+										id="chat-new-nick"
+										name="chat-new-nick"
+										autoComplete="off"
+										maxLength={24}
+										value={chatNewNickInput.value}
+										onInput={(e) => (chatNewNickInput.value = (e.target as HTMLInputElement).value)}
+										placeholder="Novo apelido..."
+										autoFocus
+									/>
+									<button type="submit" class="btn btn-xs btn-primary">Salvar</button>
+									<button
+										type="button"
+										class="btn btn-xs"
+										onClick={() => (chatEditingNick.value = false)}
+									>
+										Cancelar
+									</button>
+								</form>
+							) : (
+								<div class="chat-nick-display">
+									<span class="chat-nick-label">Seu Apelido:</span>
+									<span class="chat-current-nick">{chatNick.value || "Visitante"}</span>
+									<button
+										type="button"
+										class="chat-nick-edit-btn"
+										title="Alterar seu apelido"
+										onClick={() => {
+											chatNewNickInput.value = chatNick.value;
+											chatEditingNick.value = true;
+										}}
+									>
+										Alterar
+									</button>
+								</div>
+							)}
+						</div>
 					</div>
 
 					<div

@@ -55,7 +55,7 @@ import {
 	updateSpeakerState,
 } from "@/services/voice-token.ts";
 import { PAD_COUNT, PadButton } from "@s2pipe/shared/types/pad";
-import type { ClientMessage, ServerMessage } from "@s2pipe/shared/types/node";
+import type { ChatUser, ClientMessage, ServerMessage } from "@s2pipe/shared/types/node";
 
 const HEARTBEAT_INTERVAL = 30_000;
 const adminSockets = new Set<WebSocket>();
@@ -111,6 +111,34 @@ async function pushStatus(): Promise<void> {
 	pushAdminState();
 }
 
+function getChatUsers(): ChatUser[] {
+	const users: ChatUser[] = [];
+	forEachViewer((v) => {
+		const seat = padOf(v);
+		users.push({
+			nick: getSocketNick(v),
+			seat,
+			isAdmin: adminSockets.has(v) || undefined,
+		});
+	});
+	users.sort((a, b) => {
+		const aSeat = a.seat !== undefined ? a.seat : 999;
+		const bSeat = b.seat !== undefined ? b.seat : 999;
+		if (aSeat !== bSeat) return aSeat - bSeat;
+		if (Boolean(a.isAdmin) !== Boolean(b.isAdmin)) return a.isAdmin ? -1 : 1;
+		return a.nick.localeCompare(b.nick, undefined, { sensitivity: "base" });
+	});
+	return users;
+}
+
+function pushChatUsers(): void {
+	const message: ServerMessage = {
+		op: "chat_users",
+		data: { users: getChatUsers() },
+	};
+	forEachViewer((v) => send(v, message));
+}
+
 function pushVoiceRosterV2(): void {
 	const message: ServerMessage = {
 		op: "voice_roster_v2",
@@ -131,6 +159,7 @@ function resetSeats(indices: number[]): void {
 	}
 	const rosterMsg: ServerMessage = { op: "voice_roster", seats: getVoiceRoster() };
 	forEachViewer((v) => send(v, rosterMsg));
+	pushChatUsers();
 	void pushStatus();
 }
 
@@ -162,14 +191,17 @@ function bind(ws: WebSocket): void {
 			},
 		});
 		const userNick = getSocketNick(ws);
+		const users = getChatUsers();
 		send(ws, {
 			op: "chat_init",
 			data: {
 				enabled: isChatEnabled(),
 				userNick,
 				history: getChatHistory(),
+				users,
 			},
 		});
+		pushChatUsers();
 	};
 	if (ws.readyState === WebSocket.OPEN) greet();
 	else ws.addEventListener("open", greet, { once: true });
@@ -493,6 +525,7 @@ function bind(ws: WebSocket): void {
 								op: "chat_nick_ack",
 								data: { nick: result.nick, success: true },
 							});
+							pushChatUsers();
 							if (oldNick !== result.nick) {
 								const notice = createMessage({
 									text: `"${oldNick}" agora é conhecido como "${result.nick}"`,
@@ -557,6 +590,7 @@ function bind(ws: WebSocket): void {
 							op: "chat_nick_ack",
 							data: { nick: result.nick, success: true },
 						});
+						pushChatUsers();
 						if (!isSilent && oldNick !== result.nick) {
 							const notice = createMessage({
 								text: `"${oldNick}" agora é conhecido como "${result.nick}"`,
@@ -582,6 +616,7 @@ function bind(ws: WebSocket): void {
 						adminSockets.add(ws);
 						send(ws, { op: "admin_auth", data: { ok: true } });
 						pushAdminState(ws);
+						pushChatUsers();
 					} else {
 						send(ws, { op: "admin_auth", data: { ok: false } });
 					}
@@ -593,6 +628,7 @@ function bind(ws: WebSocket): void {
 					if (kickedWs) {
 						clearPad(msg.seat);
 						send(kickedWs, { op: "play", data: { playing: false, seats: padsOf(kickedWs), error: "kicked_by_admin" } });
+						pushChatUsers();
 						void pushStatus();
 					}
 					return;
@@ -605,6 +641,7 @@ function bind(ws: WebSocket): void {
 						send(item.ws, { op: "play", data: { playing: false, seats: [], error: "kicked_by_admin" } });
 					}
 					if (kickedList.length > 0) {
+						pushChatUsers();
 						void pushStatus();
 					}
 					return;
@@ -816,6 +853,7 @@ function bind(ws: WebSocket): void {
 		}
 		const released = dropViewer(ws);
 		resetSeats(released);
+		pushChatUsers();
 	});
 }
 

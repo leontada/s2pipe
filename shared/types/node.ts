@@ -53,6 +53,12 @@ export type ChatMessage = {
 	isSystem?: boolean;
 };
 
+export type ChatUser = {
+	nick: string;
+	seat?: number;
+	isAdmin?: boolean;
+};
+
 export type VoiceSeatState = {
 	seat: number;
 	talking: boolean;
@@ -99,7 +105,8 @@ export type ServerMessage =
 	| { op: "input_status"; data: { muted: boolean; reason?: string } }
 	| { op: "admin_wake_ack"; data: { success: boolean; reason?: string } }
 	| { op: "admin_home_ack"; data: { success: boolean; reason?: string } }
-	| { op: "chat_init"; data: { enabled: boolean; userNick: string; history: ChatMessage[] } }
+	| { op: "chat_init"; data: { enabled: boolean; userNick: string; history: ChatMessage[]; users?: ChatUser[] } }
+	| { op: "chat_users"; data: { users: ChatUser[] } }
 	| { op: "chat_msg"; data: ChatMessage }
 	| { op: "chat_nick_ack"; data: { nick: string; success: boolean; error?: string } }
 	| { op: "chat_status"; data: { enabled: boolean } }
