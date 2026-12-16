@@ -1,10 +1,13 @@
 import { useSignal } from "@preact/signals";
 import { useEffect, useRef } from "preact/hooks";
-import { Activity, ArrowDown, ChevronDown, Eye, EyeOff, Gamepad2, Home, Keyboard, Lock, Maximize, MessageSquare, Mic, MicOff, Minimize, Pause, PhoneOff, Play as PlayIcon, Radio, Send, Settings, Shield, Smartphone, Trash2, Users, UserX, Volume2, VolumeX, X, Zap } from "lucide-preact";
+import { Activity, ArrowDown, ChevronDown, Cpu, Eye, EyeOff, Gamepad2, Home, Keyboard, Lock, Maximize, MessageSquare, Mic, MicOff, Minimize, Pause, PhoneOff, Play as PlayIcon, Radio, Send, Settings, Shield, Smartphone, Square, Trash2, Users, UserX, Volume2, VolumeX, X, Zap } from "lucide-preact";
 import { voiceManager, type VoiceMode } from "../utils/voice.ts";
 
-import type { AdminState, CaptureStatus, ChatMessage, ChatUser, ClientMessage, PicoStatus, ServerMessage, VoiceParticipant } from "@s2pipe/shared/types/node";
+import type { AdminState, CaptureStatus, ChatMessage, ChatUser, ClientMessage, MacroRunMode, MacroRunnerState, PicoStatus, SavedMacro, ServerMessage, VoiceParticipant } from "@s2pipe/shared/types/node";
 import { neutralPad, PAD_COUNT, type PadState, samePad } from "@s2pipe/shared/types/pad";
+import { formatMacroDuration } from "@s2pipe/shared/utils/macro";
+import { createMacroRecorder, type MacroRecorderStatus } from "../utils/macro-recorder.ts";
+import MacroModal from "../components/macro-modal.tsx";
 
 import {
 	createInputTracker,
@@ -398,6 +401,36 @@ export default function Play({ nodeUrl, relayUrl, nodeLocked, turnstileSiteKey }
 	const adminState = useSignal<AdminState | null>(null);
 	const inputMuted = useSignal(false);
 
+	// Admin Input Macros signals & refs
+	const adminMacros = useSignal<SavedMacro[]>([]);
+	const macroRunner = useSignal<MacroRunnerState>({
+		status: "idle",
+		macroId: null,
+		macroName: null,
+		seat: 0,
+		mode: "once",
+		currentLoop: 0,
+		totalLoops: null,
+		currentStep: 0,
+		totalSteps: 0,
+		startedAt: null,
+	});
+	const macroModalOpen = useSignal(false);
+	const macroRecording = useSignal(false);
+	const macroRecordIgnoreSticks = useSignal(false);
+	const macroRecordInfo = useSignal<MacroRecorderStatus>({
+		waiting: true,
+		steps: 0,
+		elapsedMs: 0,
+		lastAction: null,
+	});
+	const macroRecordedDraft = useSignal<{ script: string; seq: number } | null>(null);
+	const macroLastSavedId = useSignal<{ id: string; seq: number } | null>(null);
+	const macroRecorderRef = useRef<ReturnType<typeof createMacroRecorder> | null>(null);
+	const macroRecordUiTickRef = useRef(0);
+	const macroDraftSeqRef = useRef(0);
+	const macroSavedSeqRef = useRef(0);
+
 	// UI Visibility signal (Clean View)
 	const uiHidden = useSignal(false);
 
@@ -646,6 +679,77 @@ export default function Play({ nodeUrl, relayUrl, nodeLocked, turnstileSiteKey }
 
 	function toggleAdminPrivacy(enabled: boolean): void {
 		send(wsRef.current, { op: "admin_toggle_privacy", enabled });
+	}
+
+	function startMacroRecording(): void {
+		if (!adminAuthed.value) return;
+		macroRecorderRef.current = createMacroRecorder({
+			ignoreSticks: macroRecordIgnoreSticks.value,
+		});
+		macroRecordInfo.value = { waiting: true, steps: 0, elapsedMs: 0, lastAction: null };
+		macroRecordUiTickRef.current = 0;
+		macroModalOpen.value = false;
+		settings.value = false;
+		macroRecording.value = true;
+		toast("🔴 Gravação iniciada — aguardando o primeiro comando...");
+	}
+
+	function stopMacroRecording(applyToEditor: boolean): void {
+		const recorder = macroRecorderRef.current;
+		macroRecorderRef.current = null;
+		macroRecording.value = false;
+		if (!applyToEditor || !recorder) {
+			macroModalOpen.value = true;
+			return;
+		}
+		const result = recorder.stop();
+		if (result.steps.length === 0 || !result.script) {
+			toast("Nenhum comando foi gravado.");
+			macroModalOpen.value = true;
+			return;
+		}
+		macroDraftSeqRef.current += 1;
+		macroRecordedDraft.value = { script: result.script, seq: macroDraftSeqRef.current };
+		macroModalOpen.value = true;
+		toast(`Gravação concluída (${result.steps.length} passos · ${formatMacroDuration(result.totalMs)})`);
+	}
+
+	function saveAdminMacro(data: {
+		id?: string;
+		name: string;
+		script: string;
+		defaultSeat: number;
+		defaultMode: MacroRunMode;
+		defaultRepeatCount: number;
+		loopDelayMs: number;
+	}): void {
+		send(wsRef.current, { op: "admin_macro_save", data });
+	}
+
+	function deleteAdminMacro(id: string): void {
+		send(wsRef.current, { op: "admin_macro_delete", id });
+	}
+
+	function startAdminMacro(data: {
+		id: string;
+		seat: number;
+		mode: MacroRunMode;
+		repeatCount: number;
+		loopDelayMs: number;
+	}): void {
+		send(wsRef.current, { op: "admin_macro_start", data });
+	}
+
+	function pauseAdminMacro(): void {
+		send(wsRef.current, { op: "admin_macro_pause" });
+	}
+
+	function resumeAdminMacro(): void {
+		send(wsRef.current, { op: "admin_macro_resume" });
+	}
+
+	function stopAdminMacro(): void {
+		send(wsRef.current, { op: "admin_macro_stop" });
 	}
 
 	// Detecta se a lista de nicks no chat ultrapassa 1 linha para habilitar o dropdown
@@ -1100,6 +1204,27 @@ export default function Play({ nodeUrl, relayUrl, nodeLocked, turnstileSiteKey }
 						if (typeof msg.data.privacyMode === "boolean") {
 							privacyMode.value = msg.data.privacyMode;
 						}
+					} else if (msg.op === "admin_macros_state") {
+						adminMacros.value = msg.data.macros;
+						macroRunner.value = msg.data.runner;
+					} else if (msg.op === "admin_macro_ack") {
+						if (!msg.data.ok) {
+							toast(`⚠️ Macro: ${msg.data.error || "operação falhou"}`);
+						} else if (msg.data.action === "save" && msg.data.id) {
+							macroSavedSeqRef.current += 1;
+							macroLastSavedId.value = { id: msg.data.id, seq: macroSavedSeqRef.current };
+							toast("💾 Macro salvo no servidor!");
+						} else if (msg.data.action === "delete") {
+							toast("🗑️ Macro excluído.");
+						} else if (msg.data.action === "start") {
+							toast("▶ Macro iniciado no servidor.");
+						} else if (msg.data.action === "pause") {
+							toast("⏸ Macro pausado (botões soltos).");
+						} else if (msg.data.action === "resume") {
+							toast("▶ Macro retomado.");
+						} else if (msg.data.action === "stop") {
+							toast("⏹ Macro parado.");
+						}
 					} else if (msg.op === "input_status") {
 						if (inputMuted.value !== msg.data.muted) {
 							inputMuted.value = msg.data.muted;
@@ -1374,9 +1499,20 @@ export default function Play({ nodeUrl, relayUrl, nodeLocked, turnstileSiteKey }
 
 			if (virtualPrefs.value.enabled) {
 				const virtual = virtualRef.current;
-				const state = virtual?.sample(virtualPrefs.value) ?? NEUTRAL;
+				const state = (macroModalOpen.value && !macroRecording.value)
+					? NEUTRAL
+					: (virtual?.sample(virtualPrefs.value) ?? NEUTRAL);
 				const active = !samePad(state, NEUTRAL);
 				if (active !== virtualLive.value) virtualLive.value = active;
+
+				if (macroRecording.value && macroRecorderRef.current) {
+					const now = performance.now();
+					macroRecorderRef.current.feed(state, now);
+					if (now - macroRecordUiTickRef.current >= 100) {
+						macroRecordUiTickRef.current = now;
+						macroRecordInfo.value = macroRecorderRef.current.getStatus(now);
+					}
+				}
 
 				const ws = wsRef.current;
 				const assigned = seats.value;
@@ -1432,6 +1568,30 @@ export default function Play({ nodeUrl, relayUrl, nodeLocked, turnstileSiteKey }
 			const ws = wsRef.current;
 			const assigned = seats.value;
 			const assignedKey = assigned.join(",");
+
+			if (macroRecording.value && macroRecorderRef.current) {
+				const currentChosen = chosen.value;
+				const primaryChosen = currentChosen[0];
+				let recState: PadState;
+				if (primaryChosen === TOUCH_INDEX) {
+					recState = tracker.sample(TOUCH_INDEX, true);
+				} else if (typeof primaryChosen === "number") {
+					recState = tracker.sample(primaryChosen, true);
+				} else if (pads.value.length > 0) {
+					recState = tracker.sample(pads.value[0]!.index, true);
+				} else if (touchEnabled.value) {
+					recState = tracker.sample(TOUCH_INDEX, true);
+				} else {
+					recState = tracker.sample(null, true);
+				}
+				const now = performance.now();
+				macroRecorderRef.current.feed(recState, now);
+				if (now - macroRecordUiTickRef.current >= 100) {
+					macroRecordUiTickRef.current = now;
+					macroRecordInfo.value = macroRecorderRef.current.getStatus(now);
+				}
+			}
+
 			if (!ws || ws.readyState !== WebSocket.OPEN || !assigned.length) {
 				if (lastAssignedKey) {
 					lastBySeat.clear();
@@ -1509,7 +1669,9 @@ export default function Play({ nodeUrl, relayUrl, nodeLocked, turnstileSiteKey }
 
 			if (event.code === "Escape") {
 				if (document.pointerLockElement) return;
-				if (chatOpen.value) {
+				if (macroModalOpen.value) {
+					macroModalOpen.value = false;
+				} else if (chatOpen.value) {
 					chatOpen.value = false;
 				} else if (uiHidden.value) {
 					uiHidden.value = false;
@@ -3693,6 +3855,54 @@ export default function Play({ nodeUrl, relayUrl, nodeLocked, turnstileSiteKey }
 										Dica: Você também pode usar o atalho <strong>Shift + P</strong> ou o comando <strong>/censura</strong> no chat.
 									</p>
 								</div>
+								<div class="admin-macros-box">
+									<div class="admin-chat-header-row">
+										<span class="admin-chat-title">
+											<Cpu size={13} style="vertical-align: -2px; margin-right: 4px;" />
+											Macros de Input ({adminMacros.value.length})
+										</span>
+										{macroRunner.value.status !== "idle" && (
+											<span class={`admin-macro-pill ${macroRunner.value.status}`}>
+												{macroRunner.value.status === "running" ? "Rodando" : "Pausado"}
+											</span>
+										)}
+									</div>
+									{macroRunner.value.status !== "idle" && (
+										<div class="admin-macro-active-info">
+											<strong>{macroRunner.value.macroName}</strong> · P{macroRunner.value.seat + 1} ·{" "}
+											{macroRunner.value.mode === "infinite"
+												? `Loop ${macroRunner.value.currentLoop} (∞)`
+												: `Loop ${macroRunner.value.currentLoop}/${macroRunner.value.totalLoops ?? 1}`}
+										</div>
+									)}
+									<div class="admin-chat-btn-row">
+										<button
+											type="button"
+											class="btn btn-xs btn-primary"
+											onClick={() => {
+												settings.value = false;
+												macroModalOpen.value = true;
+											}}
+										>
+											<Cpu size={12} /> Gerenciar / Gravar
+										</button>
+										{macroRunner.value.status === "running" && (
+											<button type="button" class="btn btn-xs btn-warn" onClick={pauseAdminMacro}>
+												<Pause size={12} /> Pausar
+											</button>
+										)}
+										{macroRunner.value.status === "paused" && (
+											<button type="button" class="btn btn-xs btn-secondary" onClick={resumeAdminMacro}>
+												<PlayIcon size={12} /> Retomar
+											</button>
+										)}
+										{macroRunner.value.status !== "idle" && (
+											<button type="button" class="btn btn-xs btn-danger" onClick={stopAdminMacro}>
+												<Square size={12} /> Parar
+											</button>
+										)}
+									</div>
+								</div>
 								<div class="admin-chat-box">
 									<div class="admin-chat-header-row">
 										<span class="admin-chat-title">Chat da Sala</span>
@@ -4214,6 +4424,60 @@ export default function Play({ nodeUrl, relayUrl, nodeLocked, turnstileSiteKey }
 						{activeChatToast.value.text}
 					</div>
 				</div>
+			)}
+
+			{adminAuthed.value && macroRecording.value && (
+				<div class="macro-recording-pill" onClick={(e) => e.stopPropagation()}>
+					<span class="macro-rec-dot" />
+					<span class="macro-rec-label">
+						{macroRecordInfo.value.waiting ? (
+							"Gravando Macro · Aguardando 1º comando..."
+						) : (
+							<>
+								Gravando · <strong>{macroRecordInfo.value.steps}</strong> passos ·{" "}
+								{formatMacroDuration(macroRecordInfo.value.elapsedMs)}
+								{macroRecordInfo.value.lastAction && (
+									<code class="macro-rec-action">{macroRecordInfo.value.lastAction}</code>
+								)}
+							</>
+						)}
+					</span>
+					<button
+						type="button"
+						class="btn btn-xs btn-primary"
+						onClick={() => stopMacroRecording(true)}
+					>
+						<Square size={11} /> Parar e Editar
+					</button>
+					<button
+						type="button"
+						class="btn btn-xs"
+						onClick={() => stopMacroRecording(false)}
+					>
+						Cancelar
+					</button>
+				</div>
+			)}
+
+			{adminAuthed.value && (
+				<MacroModal
+					open={macroModalOpen.value}
+					macros={adminMacros.value}
+					runner={macroRunner.value}
+					ignoreSticks={macroRecordIgnoreSticks.value}
+					onToggleIgnoreSticks={(val) => (macroRecordIgnoreSticks.value = val)}
+					recordedDraft={macroRecordedDraft.value}
+					lastSavedId={macroLastSavedId.value}
+					onClearRecordedDraft={() => (macroRecordedDraft.value = null)}
+					onStartRecording={startMacroRecording}
+					onSave={saveAdminMacro}
+					onDelete={deleteAdminMacro}
+					onStart={startAdminMacro}
+					onPause={pauseAdminMacro}
+					onResume={resumeAdminMacro}
+					onStop={stopAdminMacro}
+					onClose={() => (macroModalOpen.value = false)}
+				/>
 			)}
 
 			<ul class="play-toasts" aria-live="polite">

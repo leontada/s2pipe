@@ -44,9 +44,11 @@ services:
         privileged: true
         volumes:
             - /dev:/dev
+            - ./data:/app/data
         environment:
             NODE_PORT: ${NODE_PORT}
             MEDIA_HOST: media
+            MACROS_FILE: /app/data/macros.json
             CAPTURE_SOURCE: ${CAPTURE_SOURCE}
             PICO_SERIAL: ${PICO_SERIAL}
             ENABLE_BT_WAKE: ${ENABLE_BT_WAKE:-true}

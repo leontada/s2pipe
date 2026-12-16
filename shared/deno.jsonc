@@ -4,6 +4,7 @@
 
 	"exports": {
 		"./types/pad": "./types/pad.ts",
-		"./types/node": "./types/node.ts"
+		"./types/node": "./types/node.ts",
+		"./utils/macro": "./utils/macro.ts"
 	}
 }

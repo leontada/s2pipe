@@ -54,6 +54,18 @@ import {
 	requestSpeakerToken,
 	updateSpeakerState,
 } from "@/services/voice-token.ts";
+import {
+	deleteMacro,
+	getMacroRunnerState,
+	isSeatControlledByMacro,
+	listMacros,
+	onMacroChange,
+	pauseMacro,
+	resumeMacro,
+	saveMacro,
+	startMacro,
+	stopMacro,
+} from "@/services/macros.ts";
 import { PAD_COUNT, PadButton } from "@s2pipe/shared/types/pad";
 import type { ChatUser, ClientMessage, ServerMessage } from "@s2pipe/shared/types/node";
 
@@ -86,6 +98,25 @@ function pushAdminState(targetWs?: WebSocket): void {
 		}
 	}
 }
+
+function pushAdminMacrosState(targetWs?: WebSocket): void {
+	const message: ServerMessage = {
+		op: "admin_macros_state",
+		data: {
+			macros: listMacros(),
+			runner: getMacroRunnerState(),
+		},
+	};
+	if (targetWs) {
+		send(targetWs, message);
+	} else {
+		for (const ws of adminSockets) {
+			if (ws.readyState === WebSocket.OPEN) send(ws, message);
+		}
+	}
+}
+
+onMacroChange(() => pushAdminMacrosState());
 
 async function currentStatus(): Promise<ServerMessage> {
 	const capture = await captureStatus();
@@ -154,7 +185,9 @@ function pushVoiceRosterV2(): void {
 function resetSeats(indices: number[]): void {
 	if (!indices.length) return;
 	for (const seat of indices) {
-		clearPad(seat);
+		if (!isSeatControlledByMacro(seat)) {
+			clearPad(seat);
+		}
 		resetVoiceState(seat);
 	}
 	const rosterMsg: ServerMessage = { op: "voice_roster", seats: getVoiceRoster() };
@@ -255,7 +288,13 @@ function bind(ws: WebSocket): void {
 				}
 				case "pad": {
 					const seat = typeof msg.seat === "number" ? msg.seat : padOf(ws);
-					if (seat !== undefined && ownsSeat(ws, seat) && !isSeatMuted(seat) && !privacyMode) {
+					if (
+						seat !== undefined &&
+						ownsSeat(ws, seat) &&
+						!isSeatMuted(seat) &&
+						!privacyMode &&
+						!isSeatControlledByMacro(seat)
+					) {
 						setPad(seat, {
 							...msg.data,
 							buttons: msg.data.buttons & ~(PadButton.Home | PadButton.Capture),
@@ -616,6 +655,7 @@ function bind(ws: WebSocket): void {
 						adminSockets.add(ws);
 						send(ws, { op: "admin_auth", data: { ok: true } });
 						pushAdminState(ws);
+						pushAdminMacrosState(ws);
 						pushChatUsers();
 					} else {
 						send(ws, { op: "admin_auth", data: { ok: false } });
@@ -675,7 +715,7 @@ function bind(ws: WebSocket): void {
 					if (!adminSockets.has(ws)) return;
 					const activePlayers = setAllMuted(msg.muted);
 					for (const item of activePlayers) {
-						if (msg.muted) clearPad(item.seat);
+						if (msg.muted && !isSeatControlledByMacro(item.seat)) clearPad(item.seat);
 						send(item.ws, {
 							op: "input_status",
 							data: { muted: msg.muted, reason: "admin" },
@@ -723,7 +763,9 @@ function bind(ws: WebSocket): void {
 					privacyMode = Boolean(msg.enabled);
 					if (privacyMode) {
 						for (let i = 0; i < PAD_COUNT; i++) {
-							clearPad(i);
+							if (!isSeatControlledByMacro(i)) {
+								clearPad(i);
+							}
 						}
 					}
 					forEachViewer((v) => {
@@ -731,6 +773,70 @@ function bind(ws: WebSocket): void {
 					});
 					pushAdminState();
 					void pushStatus();
+					return;
+				}
+				case "admin_macro_save": {
+					if (!adminSockets.has(ws)) return;
+					const res = saveMacro(msg.data);
+					send(ws, {
+						op: "admin_macro_ack",
+						data: res.ok
+							? { ok: true, action: "save", id: res.macro.id }
+							: { ok: false, action: "save", error: res.error },
+					});
+					return;
+				}
+				case "admin_macro_delete": {
+					if (!adminSockets.has(ws)) return;
+					const res = deleteMacro(msg.id);
+					send(ws, {
+						op: "admin_macro_ack",
+						data: res.ok
+							? { ok: true, action: "delete", id: msg.id }
+							: { ok: false, action: "delete", error: res.error },
+					});
+					return;
+				}
+				case "admin_macro_start": {
+					if (!adminSockets.has(ws)) return;
+					const res = startMacro(msg.data);
+					send(ws, {
+						op: "admin_macro_ack",
+						data: res.ok
+							? { ok: true, action: "start", id: msg.data.id }
+							: { ok: false, action: "start", error: res.error },
+					});
+					return;
+				}
+				case "admin_macro_pause": {
+					if (!adminSockets.has(ws)) return;
+					const res = pauseMacro();
+					send(ws, {
+						op: "admin_macro_ack",
+						data: res.ok
+							? { ok: true, action: "pause" }
+							: { ok: false, action: "pause", error: res.error },
+					});
+					return;
+				}
+				case "admin_macro_resume": {
+					if (!adminSockets.has(ws)) return;
+					const res = resumeMacro();
+					send(ws, {
+						op: "admin_macro_ack",
+						data: res.ok
+							? { ok: true, action: "resume" }
+							: { ok: false, action: "resume", error: res.error },
+					});
+					return;
+				}
+				case "admin_macro_stop": {
+					if (!adminSockets.has(ws)) return;
+					stopMacro();
+					send(ws, {
+						op: "admin_macro_ack",
+						data: { ok: true, action: "stop" },
+					});
 					return;
 				}
 				case "voice_token_req": {
